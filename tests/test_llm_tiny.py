@@ -173,3 +173,15 @@ def test_lora_crash_saves_checkpoint_and_resumes(pipeline, tiny):
     assert cfg["steps"] == 8                                   # ceil(15 micro / 2)
     prog = json.loads((tmp / "work" / "logs" / "progress" / "lora__behaviourism__f1__lora_rules.json").read_text())
     assert prog["stage"] == "done"
+
+
+def test_token_batches_bound_tokens_and_count():
+    from lt.llm import token_batches
+    lens = [3000, 2900, 2800, 500, 400, 300, 200, 100, 50]
+    b = token_batches(lens, bs=8, max_batch_tokens=6144)
+    assert sorted(i for x in b for i in x) == list(range(len(lens)))      # every sequence exactly once
+    for x in b:
+        assert len(x) <= 8 and (len(x) == 1 or max(lens[i] for i in x) * len(x) <= 6144)
+    assert [len(x) for x in b][:2] == [2, 2]                              # 3000-token prompts go 2 at a time
+    assert token_batches([9000], bs=8, max_batch_tokens=6144)[0].tolist() == [0]   # over-long: alone, never dropped
+    assert [len(x) for x in token_batches(lens, bs=4, max_batch_tokens=0)] == [4, 4, 1]   # 0 = count only

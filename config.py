@@ -102,6 +102,9 @@ LORA_EPOCHS = 1
 LORA_MAX_POS_WEIGHT = 5.0        # mild class reweighting: w1 = min(sqrt(neg/pos), this)
 LORA_MAX_TRAIN = 0               # 0 = all training lines; e.g. 6000 = stratified subsample (rare positives kept)
 MAX_GPU_MEM = "20GiB"            # GPU is shared; leave headroom
+# Plain (non-prefix-cached) scoring: padded tokens per forward pass. bs 8 x ~3k tokens OOMed at a 17 GiB cap on the
+# RTX 4090 (14B 4-bit). 6144 = 2 full 3072-token prompts. GUESS - tune with the smoke test's peak memory.
+PLAIN_BATCH_TOKENS = int(os.environ.get("LT_PLAIN_BATCH_TOKENS", 6144))
 
 # ---------- video (later milestones) ----------
 VIDEO_FPS = 2
