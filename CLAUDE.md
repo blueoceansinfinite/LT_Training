@@ -60,6 +60,15 @@ python scripts/status.py --watch 60   # progress of every stage; all GPU jobs re
 - 24 GB plan (brief): 14B 4-bit inference OK (~10-12 GB); LoRA at bs 1-2 + higher grad accumulation;
   measure peak memory in the smoke test. GPU is shared, so always pass `--max-gpu-mem`.
 
+## Real coding sheet (verified 2026-11-30; differs from the brief)
+- 8 columns: A Speaker, B Transcript, C Time stamp, D-F Behaviourism/Cognitivism/Constructivism, G recording name
+  (first row of each episode only; redundant, kept as `sheet_episode_name`), H Episode number (= video `<n>.mp4`).
+- No Global encoding, Knowledge, Cognitive Process or 21st-CS columns -> `global_encoding` is empty, no `x_*` columns,
+  MK analysis impossible. No marker rows; episodes come from column H. No vignette (exactly 48).
+- Labels all 0/1, no blanks; no out-of-order timestamps. CON only in episodes 1, 13, 21, 30.
+- 53 rows are whole-text coder notes WITH speaker/time/labels: kept as context, excluded from targets (user default).
+- Data paths on the GPU box: `D:\kviiisc_mp4data_48epi\LT_ICED\{transcription.xlsx,1..48.mp4}` (set in local.env).
+
 ## Layout notes
 - Package code in `lt/`, thin CLIs in `scripts/` (numbered), tests in `tests/`, caches in `work/` (gitignored).
 - `Draft Code/` holds the original pre-brief scripts (reference only; superseded).

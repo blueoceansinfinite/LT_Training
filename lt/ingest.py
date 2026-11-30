@@ -233,6 +233,7 @@ class Layout:
     extra: dict                        # x_<name> -> col idx
     header_names: set = field(default_factory=set)
     notes: list = field(default_factory=list)
+    unnamed: list = field(default_factory=list)    # col idx with no header text
 
 
 def find_layout(rows, max_scan=40):
@@ -264,6 +265,11 @@ def find_layout(rows, max_scan=40):
                 and strs and all(isinstance(c, str) for c in strs)):
             sub = hdr + 1
     row2 = [_norm(c) for c in (list(rows[sub]) + [None] * ncol)[:ncol]] if sub is not None else [""] * ncol
+    # per-row episode number column (real sheet: 'Episode' in the SECOND header row, column H)
+    for j in range(ncol):
+        if j not in core.values() and re.fullmatch(r"episode\s*(no\.?|number|id|#)?", row2[j] or row1[j] or ""):
+            core["episode"] = j
+            break
     # forward-fill group names across merged header cells, but not over core columns
     group, g = [], ""
     for j in range(ncol):
@@ -294,18 +300,20 @@ def find_layout(rows, max_scan=40):
         if len(pref) > 1:
             notes.append(f"several candidate columns for {lab}: {pref}; using the first")
         lt[lab] = pref[0]
+    unnamed = []
     for j in range(ncol):
         if j in core.values() or j in lt.values():
             continue
         name = row2[j] or row1[j]
         if not name:
+            unnamed.append(j)                  # header-less column (real sheet: recording names in G)
             continue
         key = "x_" + (_slug(group[j]) + "_" if (row2[j] and group[j]) else "") + _slug(name)
         while key in extra:
             key += "_dup"
         extra[key] = j
     names = {c for c in row1 + row2 if c}
-    return Layout(hdr, sub, core, lt, extra, names, notes)
+    return Layout(hdr, sub, core, lt, extra, names, notes, unnamed)
 
 
 def col_letter(j):
@@ -345,6 +353,29 @@ def read_rows(path, sheet=None):
 
 def _cell(r, j):
     return r[j] if j is not None and j < len(r) else None
+
+
+def cell_text(v):
+    """Transcript cell -> (text | None, kind). Real sheet: spoken numbers load as int/float (12345, 0.0003),
+    and Excel turned one spoken fraction/date into a datetime (2026-02-07). Never use scientific notation;
+    a datetime is rendered as an ISO date and flagged (the original typed text is unrecoverable)."""
+    if _blank(v):
+        return None, "blank"
+    if isinstance(v, bool):
+        return str(v), "other"
+    if isinstance(v, (int, np.integer)):
+        return str(int(v)), "number"
+    if isinstance(v, (float, np.floating)):
+        x = float(v)
+        if x.is_integer():
+            return str(int(x)), "number"
+        s = np.format_float_positional(x, trim="-")
+        return s, "number"
+    if isinstance(v, dt.datetime):
+        return (v.date().isoformat() if v.time() == dt.time(0) else v.isoformat(sep=" ")), "date"
+    if isinstance(v, (dt.date, dt.time)):
+        return v.isoformat(), "date"
+    return str(v), "str"
 
 
 def parse_rows(rows, cfg=None):
@@ -388,8 +419,12 @@ def parse_rows(rows, cfg=None):
             D["empty_rows"] += int(not pre_header)
             continue
         normed = {_norm(c) for c in r if not _blank(c)}
-        if (_norm(cells.get("transcript")).startswith("transcript") and _norm(cells.get("speaker")).startswith("speaker")) \
-                or (len(normed) >= 3 and normed <= L.header_names):
+        # a repeated header has no parseable timestamp (real sheet row 9796 is a student saying
+        # 'transcription' with a timestamp and labels: that is speech, not a header)
+        has_ts = parse_timestamp(cells.get("time"))[0] is not None
+        if not has_ts and ((_norm(cells.get("transcript")).startswith("transcript")
+                            and _norm(cells.get("speaker")).startswith("speaker"))
+                           or (len(normed) >= 3 and normed <= L.header_names)):
             D["header_repeats"].append(excel_row)
             continue
         no_ts = _blank(cells.get("time"))
@@ -434,17 +469,50 @@ def parse_rows(rows, cfg=None):
 
     # ---- episode segmentation ----
     have_markers = bool(D["markers"])
-    D["episode_method"] = "markers" if have_markers else "timestamp_reset"
+    epi = L.core.get("episode")
+    D["episode_method"] = "episode_column" if epi is not None else "markers" if have_markers else "timestamp_reset"
     reset_rows = {x["row"] for x in D["resets"]}
     seg = []           # (episode_id, title, excel_row, row tuple)
     cur, cur_title = None, ""
-    if not have_markers:
+    if D["episode_method"] == "timestamp_reset":
         cur = 1
+    D["episode_cell_problems"] = []
+    D["episode_column_starts"] = []    # (episode, first excel row)
+    D["marker_vs_column"] = []         # marker number != episode column of the next line
+    pending_marker = None
+    seen_eps = []
     for excel_row, kind, a, b, ts in recs:
         if kind == "marker":
-            cur, cur_title = a, b
+            if epi is None:
+                cur, cur_title = a, b
+            else:
+                pending_marker = (a, excel_row)
+                cur_title = b
             continue
-        if not have_markers and excel_row in reset_rows:
+        if epi is not None:
+            v = _cell(a, epi)
+            num = None
+            if isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool) and float(v).is_integer():
+                num = int(v)
+            elif isinstance(v, str) and re.fullmatch(r"\s*\d+\s*", v):
+                num = int(v)
+            if num is None:
+                D["episode_cell_problems"].append(dict(row=excel_row, value=None if v is None else str(v),
+                                                       inherited=cur))
+                num = cur
+            if num is not None and num != cur:
+                if num in seen_eps:
+                    D.setdefault("non_contiguous_episodes", []).append(dict(row=excel_row, episode=num))
+                seen_eps.append(num)
+                D["episode_column_starts"].append(dict(episode=num, row=excel_row))
+                if pending_marker and pending_marker[0] != num:
+                    D["marker_vs_column"].append(dict(marker=pending_marker[0], marker_row=pending_marker[1],
+                                                      column=num, row=excel_row))
+                if not pending_marker:
+                    cur_title = ""
+                pending_marker = None
+                cur = num
+        elif D["episode_method"] == "timestamp_reset" and excel_row in reset_rows:
             cur += 1
         if cur is None:
             D["before_first_marker"].append(excel_row)
@@ -461,11 +529,15 @@ def parse_rows(rows, cfg=None):
                 if ts2[0] is not None:
                     marker_first_line[a] = excel_row2
                     break
+    if epi is not None:                     # the episode column is the boundary signal; markers are optional
+        marker_first_line = {s["episode"]: s["row"] for s in D["episode_column_starts"]}
     first_lines = set(marker_first_line.values())
+    first_ep = next(iter(marker_first_line), None)
     D["crosscheck"] = dict(
         markers_without_reset=[dict(episode=e, first_line_row=r) for e, r in marker_first_line.items()
-                               if r not in reset_rows and e != (D["markers"][0]["episode"] if D["markers"] else None)],
-        resets_without_marker=[x for x in D["resets"] if x["row"] not in first_lines] if have_markers else [],
+                               if r not in reset_rows and e != first_ep],
+        resets_without_marker=[x for x in D["resets"] if x["row"] not in first_lines]
+        if (have_markers or epi is not None) else [],
     )
     nums = [m["episode"] for m in D["markers"]]
     D["duplicate_marker_numbers"] = sorted(n for n, c in Counter(nums).items() if c > 1)
@@ -478,6 +550,21 @@ def parse_rows(rows, cfg=None):
     for ep, title, excel_row, r, ts in seg:
         by_ep[ep].append((excel_row, r, ts))
         titles.setdefault(ep, title)
+    # header-less column whose values sit only on each episode's first row = the coders' recording name
+    # (real sheet column G: '6th_sci_svs_1_08', '20220817_105612_12b_phy_mg', ...)
+    D["sheet_name_column"] = None
+    sheet_names = {}
+    for j in L.unnamed:
+        vals = [(ep, k, _cell(r, j)) for ep, items in by_ep.items() for k, (_, r, _) in enumerate(items)
+                if not _blank(_cell(r, j))]
+        if vals and all(k == 0 and isinstance(v, str) for _, k, v in vals) and len(vals) >= max(1, len(by_ep) // 2):
+            D["sheet_name_column"] = col_letter(j)
+            sheet_names = {ep: str(v).strip() for ep, _, v in vals}
+            break
+        if vals:
+            D.setdefault("unnamed_columns_ignored", []).append(dict(column=col_letter(j), non_blank=len(vals)))
+    D["text_cell_kinds"] = Counter()
+    D["text_date_cells"] = []
     for ep, items in by_ep.items():
         section = speaker = None
         last_start = None
@@ -486,7 +573,10 @@ def parse_rows(rows, cfg=None):
         for excel_row, r, (sec, kind) in items:
             g_raw = _cell(r, gi)
             s_raw_cell = _cell(r, si)
-            t_raw = _cell(r, ti)
+            t_raw, tkind = cell_text(_cell(r, ti))
+            D["text_cell_kinds"][tkind] += 1
+            if tkind == "date":
+                D["text_date_cells"].append(dict(row=excel_row, episode=ep, value=t_raw))
             ts_raw = _cell(r, tsi)
             spk_raw, text, glued = split_glued_speaker(s_raw_cell, t_raw)
             if glued:
@@ -531,6 +621,7 @@ def parse_rows(rows, cfg=None):
                     y = BLANK_AS
                 labs[lab] = y
             rec = dict(row_in_sheet=excel_row, episode_id=int(ep), episode_title=titles.get(ep, ""),
+                       sheet_episode_name=sheet_names.get(ep, ""),
                        global_encoding=section, global_encoding_raw=None if _blank(g_raw) else str(g_raw).strip(),
                        speaker="" if is_ann else (speaker or ""), speaker_cell_blank=spk_raw is None,
                        text=(text if KEEP_INLINE else clean) if not is_ann else "",
@@ -620,6 +711,10 @@ def episode_map_template(df, video_dir, pattern):
         title = df.loc[df.episode_id == ep, "episode_title"].iloc[0]
         if title:
             notes += f"; sheet title: {title}"
+        if "sheet_episode_name" in df.columns:
+            sn = df.loc[df.episode_id == ep, "sheet_episode_name"].iloc[0]
+            if sn:
+                notes += f"; sheet recording name: {sn}"
         rows.append(dict(episode_id=int(ep), episode_name="", video_file=name, offset_sec=0.0,
                          teacher_speaker="Speaker1", is_hidesign=0, notes=notes))
     return pd.DataFrame(rows, columns=MAP_COLS)
@@ -660,7 +755,7 @@ def apply_episode_map(df, emap, default_teacher="Speaker1"):
     return df
 
 
-CANON_ORDER = ["line_id", "episode_id", "episode_name", "episode_title", "video_id", "row_in_sheet",
+CANON_ORDER = ["line_id", "episode_id", "episode_name", "episode_title", "sheet_episode_name", "video_id", "row_in_sheet",
                "global_encoding", "speaker", "is_teacher", "text", "annotation", "is_annotation", "start", "end",
                "end_is_estimated", "behaviourism", "cognitivism", "constructivism", "label_coding_style"]
 

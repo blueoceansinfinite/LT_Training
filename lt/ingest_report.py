@@ -50,7 +50,18 @@ def build_report(df, D, meta, emap=None, videos=None):
     out += ["## Sheet layout (detected)", "",
             md_kv({"header row (Excel)": L["header_row_excel"], "second header row": L["sub_header_row_excel"],
                    "core columns": L["core"], "LT columns": L["lt"]}), "",
-            f"Ignored code columns (kept as `x_*`, never model inputs): {', '.join(f'{k}={v}' for k, v in L['extra'].items())}", ""]
+            f"Ignored code columns (kept as `x_*`, never model inputs): "
+            f"{', '.join(f'{k}={v}' for k, v in L['extra'].items()) or 'none in this sheet'}", ""]
+    missing = [n for k, n in (("global", "Global encoding"), ("time", "Time stamp")) if k not in L["core"]]
+    if not any("metacog" in k or "knowledge" in k for k in L["extra"]):
+        missing.append("Knowledge / Cognitive Process / 21st-CS code columns")
+    if missing:
+        out += [f"**Columns the brief expects but this sheet does not have:** {', '.join(missing)}.", ""]
+    if D.get("sheet_name_column"):
+        out += [f"Header-less column {D['sheet_name_column']} holds a recording name on each episode's first row; "
+                "kept as `sheet_episode_name` (a hint for `episode_map.csv`, not used by models).", ""]
+    if D.get("unnamed_columns_ignored"):
+        out += [f"Header-less columns ignored: {D['unnamed_columns_ignored']}", ""]
     if L["notes"]:
         out += ["Layout notes: " + "; ".join(L["notes"]), ""]
 
@@ -60,6 +71,11 @@ def build_report(df, D, meta, emap=None, videos=None):
             f"(expected {meta.get('expected episodes')}).", ""]
     if D["markers"]:
         out += ["### Every marker found", "", md_table(pd.DataFrame(D["markers"])), ""]
+    if D["episode_method"] == "episode_column":
+        out += [f"Episode column {L['core'].get('episode')}: {len(D['episode_column_starts'])} contiguous blocks; "
+                f"cells that are blank/non-integer (inherited previous): {D['episode_cell_problems'] or 'none'}; "
+                f"episode numbers that reappear after another episode: {D.get('non_contiguous_episodes') or 'none'}; "
+                f"markers disagreeing with the column: {D['marker_vs_column'] or 'none'}.", ""]
     for k, title in (("duplicate_marker_numbers", "Duplicate marker numbers"),
                      ("non_sequential_markers", "Non-sequential markers (prev, next)"),
                      ("rejected_number_markers", "Number-only cells NOT accepted as markers (out of sequence)"),
@@ -71,8 +87,8 @@ def build_report(df, D, meta, emap=None, videos=None):
     cc = D["crosscheck"]
     out += ["", "### Cross-check with timestamp resets", "",
             f"- timestamp resets seen: {len(D['resets'])}",
-            f"- markers whose first line is NOT a reset: {cc['markers_without_reset'] or 'none'}",
-            f"- resets with NO marker (possible missed episode boundary): "
+            f"- episode starts whose first line is NOT a reset: {cc['markers_without_reset'] or 'none'}",
+            f"- resets with NO episode start (possible missed episode boundary): "
             f"{[(r['row'], round(r['prev']), round(r['cur'])) for r in cc['resets_without_marker']] or 'none'}", ""]
 
     # per-episode table
@@ -81,7 +97,8 @@ def build_report(df, D, meta, emap=None, videos=None):
         t = g[~g.is_annotation]
         st = t.start.dropna()
         spk = Counter(t.speaker)
-        row = dict(episode=ep, title=g.episode_title.iloc[0][:40], first_row=int(g.row_in_sheet.min()),
+        title = g.episode_title.iloc[0] or (g.sheet_episode_name.iloc[0] if "sheet_episode_name" in g else "")
+        row = dict(episode=ep, title=title[:40], first_row=int(g.row_in_sheet.min()),
                    last_row=int(g.row_in_sheet.max()), lines=len(t), annotations=int(g.is_annotation.sum()),
                    duration_min=round((st.max() - st.min()) / 60, 1) if len(st) else np.nan,
                    speaker1_share=round(spk.get("Speaker1", 0) / max(len(t), 1), 2),
@@ -156,7 +173,12 @@ def build_report(df, D, meta, emap=None, videos=None):
                    "glued speaker cells split": len(D["glued"]),
                    "unknown section spellings": dict(D["unknown_sections"]) or "none",
                    "unknown speaker spellings": dict(D["unknown_speakers"]) or "none",
-                   "empty target lines (no text after cleaning)": int((T.text == "").sum())}), ""]
+                   "empty target lines (no text after cleaning)": int((T.text == "").sum()),
+                   "transcript cell types": dict(D.get("text_cell_kinds", {})),
+                   "speaker values (target lines)": dict(Counter(T.speaker).most_common())}), ""]
+    if D.get("text_date_cells"):
+        out += ["**Transcript cells Excel auto-converted to a date** (original typed text lost; check the source):", "",
+                md_table(pd.DataFrame(D["text_date_cells"])), ""]
     A = df[df.is_annotation]
     lab_ann = A[(A[LABELS].astype(float).fillna(0) > 0).any(axis=1)]
     if len(A):
