@@ -32,7 +32,7 @@ grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked
 ## Milestones
 | M | deliverable | status |
 |---|---|---|
-| M0 | nvidia-smi report; ingest + episode detection + `work/reports/ingest.md`; episode map confirmed | code + tests done; **not yet run on real sheet** |
+| M0 | nvidia-smi report; ingest + episode detection + `work/reports/ingest.md`; episode map confirmed | done 2026-11-30: 48 episodes, 19,141 lines; user confirmed layout + episode numbering. Teacher = Speaker1 and annotation-row handling are defaults the user has not explicitly confirmed |
 | M1 | A/V alignment check, offsets confirmed | — |
 | M2 | rule schema + loader, prompt builder, text mining, cue-suggestion sheets; JSONs approved | code + tests done; JSONs still draft |
 | M3 | baselines + prompting + fixed LoRA; smoke test green | code done; GPU paths unexecuted (no CUDA on Mac) |
