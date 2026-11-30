@@ -38,3 +38,15 @@ def test_ingest_script(sheet_rows, tmp_path):
     assert any(c.startswith("x_knowledge_") for c in df.columns)
     rep = (tmp_path / "work" / "reports" / "ingest.md").read_text()
     assert "Co-occurrence" in rep and "Run lengths" in rep and "Every marker found" in rep
+
+
+def test_local_env_with_bom(tmp_path):
+    """local.env written by Windows PowerShell/Notepad may start with a UTF-8 BOM; it must still be read."""
+    import shutil
+    shutil.copy(ROOT / "config.py", tmp_path / "config.py")
+    (tmp_path / "local.env").write_bytes("\ufeffLT_EXCEL=D:\\x\\transcription.xlsx\r\nHF_HOME=D:\\hf_cache\r\n".encode("utf-8"))
+    env = {k: v for k, v in os.environ.items() if k not in ("LT_EXCEL", "HF_HOME")}
+    r = subprocess.run([sys.executable, "-c", "import config, os; print(config.EXCEL_PATH.name, os.environ['HF_HOME'])"],
+                       cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert "transcription.xlsx D:\\hf_cache" in r.stdout.replace("D:\\x\\", "")

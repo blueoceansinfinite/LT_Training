@@ -30,7 +30,7 @@ will have no CON positives; the evaluator reports this. Speaker values include `
 ## 3. Setup (adapt as needed, then report what you changed)
 
 ```powershell
-git clone <repo url> D:\llm\LT_Training ; cd D:\llm\LT_Training
+git clone https://github.com/blueoceansinfinite/LT_Training.git ; cd LT_Training   # user's copy: D:\kviiisc_mp4data_48epi\LT_ICED\LT_Training
 py -3.12 -m venv .venv                     # 3.11 also fine; NOT 3.13+ (torch/bitsandbytes wheels)
 .venv\Scripts\Activate.ps1                 # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 python -m pip install --upgrade pip
@@ -40,7 +40,8 @@ python -c "import torch, bitsandbytes, transformers; print(torch.cuda.get_device
 nvidia-smi                                  # report GPU model, total VRAM and what other jobs are using
 ```
 
-Create `local.env` in the repo root (gitignored; read by `config.py`):
+Create `local.env` in the repo root (gitignored; read by `config.py`; a BOM is tolerated). These lines are FILE CONTENT,
+not commands; in PowerShell write them with `@"..."@ | Set-Content -Path local.env -Encoding ascii`:
 
 ```
 LT_EXCEL=D:\kviiisc_mp4data_48epi\kviisc_48epi_compress\transcription.xlsx

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent
 # Real environment variables win over local.env.
 _le = ROOT / "local.env"
 if _le.exists():
-    for _line in _le.read_text(encoding="utf-8").splitlines():
+    for _line in _le.read_text(encoding="utf-8-sig").splitlines():      # -sig: Notepad/PowerShell BOM
         _line = _line.strip()
         if _line and not _line.startswith("#") and "=" in _line:
             _k, _v = _line.split("=", 1)
