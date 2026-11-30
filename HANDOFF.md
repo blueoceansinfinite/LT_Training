@@ -34,8 +34,8 @@ git clone https://github.com/blueoceansinfinite/LT_Training.git ; cd LT_Training
 py -3.12 -m venv .venv                     # 3.11 also fine; NOT 3.13+ (torch/bitsandbytes wheels)
 .venv\Scripts\Activate.ps1                 # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 python -m pip install --upgrade pip
-pip install torch --index-url https://download.pytorch.org/whl/cu124   # CUDA build FIRST
-pip install -r requirements.txt
+pip install torch --index-url https://download.pytorch.org/whl/cu128   # CUDA build FIRST (PyPI torch = CPU-only on Windows)
+pip install -r requirements.txt            # text pipeline only; requirements-video.txt later (it pulls torchvision)
 python -c "import torch, bitsandbytes, transformers; print(torch.cuda.get_device_name(0), transformers.__version__)"
 nvidia-smi                                  # report GPU model, total VRAM and what other jobs are using
 ```

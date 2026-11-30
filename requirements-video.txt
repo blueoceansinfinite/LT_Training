@@ -1,0 +1,12 @@
+# Later milestones (video, alignment, fusion, dashboard). Install only when M1/M5+ start.
+# ultralytics pulls torchvision: install a CUDA torchvision matching your torch FIRST, from the same PyTorch index:
+#   pip install torchvision --index-url https://download.pytorch.org/whl/cu128
+ultralytics
+opencv-python
+lightgbm
+shap
+rapidfuzz
+faster-whisper
+streamlit
+plotly
+# system: ffmpeg
