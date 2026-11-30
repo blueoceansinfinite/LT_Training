@@ -13,7 +13,7 @@ scipy
 matplotlib
 pytest
 # --- text models (GPU) ---
-torch                          # already installed from the CUDA index; pip will keep it
+# torch is deliberately NOT listed: PyPI's torch is CPU-only on Windows and would replace the CUDA build.
 transformers>=4.50,<5.40       # tested 5.24; past_key_values kwarg removed in 5.40
 accelerate
 bitsandbytes>=0.43             # native Windows support
