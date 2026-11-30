@@ -40,11 +40,28 @@ def limit_gpu_memory(device, max_gpu_mem):
           f"{frac * total / 2**30:.1f} GiB for this process", flush=True)
 
 
+def avoid_math_sdpa(device):
+    """Windows torch wheels have no flash attention, and the memory-efficient SDPA kernel rejects grouped-query
+    attention (Qwen2.5-14B: 40 query / 8 KV heads). transformers asks for enable_gqa whenever a batch has no padding
+    mask (bs 1, equal-length batches, LoRA at bs 1), which then falls back to the math kernel: a full fp32
+    attention matrix (measured: 3.3 GiB per 2960-token sequence per layer vs 0.18 GiB). Repeating KV heads
+    instead keeps the memory-efficient kernel. Same result, only the kernel differs. Returns True if patched."""
+    import torch
+    if not str(device).startswith("cuda") or torch.backends.cuda.is_flash_attention_available():
+        return False
+    import transformers.integrations.sdpa_attention as S
+    S.use_gqa_in_sdpa = lambda *a, **k: False
+    return True
+
+
 def load_llm(name, device="cuda:0", max_gpu_mem=None, quant="4bit"):
     """quant='4bit' (NF4, CUDA) for real runs; quant='none' loads full precision (CPU tests with tiny models)."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     limit_gpu_memory(device, max_gpu_mem)
+    if avoid_math_sdpa(device):
+        print("SDPA: no flash attention in this torch build -> GQA via repeated KV heads (memory-efficient kernel)",
+              flush=True)
     tok = AutoTokenizer.from_pretrained(name, padding_side="left")
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token

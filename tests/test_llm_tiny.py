@@ -185,3 +185,22 @@ def test_token_batches_bound_tokens_and_count():
     assert [len(x) for x in b][:2] == [2, 2]                              # 3000-token prompts go 2 at a time
     assert token_batches([9000], bs=8, max_batch_tokens=6144)[0].tolist() == [0]   # over-long: alone, never dropped
     assert [len(x) for x in token_batches(lens, bs=4, max_batch_tokens=0)] == [4, 4, 1]   # 0 = count only
+
+
+def test_avoid_math_sdpa_keeps_logits(tmp_path, monkeypatch):
+    """Repeated-KV attention (the Windows no-flash patch) must give the same logits as transformers' GQA path,
+    and the patch must never apply on CPU."""
+    import torch
+    import transformers.integrations.sdpa_attention as S
+    from transformers import AutoModelForCausalLM
+    from lt.llm import avoid_math_sdpa
+    from tests.tiny_llm import make_tiny
+    assert avoid_math_sdpa("cpu") is False
+    p = make_tiny(tmp_path / "tiny")
+    model = AutoModelForCausalLM.from_pretrained(p, attn_implementation="sdpa", dtype=torch.float32).eval()
+    x = torch.randint(0, 500, (2, 40))
+    with torch.no_grad():
+        ref = model(input_ids=x).logits                                   # no mask -> enable_gqa path
+        monkeypatch.setattr(S, "use_gqa_in_sdpa", lambda *a, **k: False)
+        new = model(input_ids=x).logits                                   # repeated KV heads
+    assert torch.allclose(ref, new, atol=1e-5)
