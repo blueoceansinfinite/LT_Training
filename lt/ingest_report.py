@@ -68,8 +68,16 @@ def build_report(df, D, meta, emap=None, videos=None):
         v = D.get(k)
         if v:
             out += [f"- **{title}**: {v}"]
+    if D.get("episode_column_values") is not None:
+        out += ["", f"Episode column: {len(D['episode_column_values'])} boundaries; "
+                f"blank cells (took the value above): {len(D.get('episode_column_blank_rows', []))}; "
+                f"episode ids that appear in more than one block (NOT contiguous): {D.get('episode_column_noncontiguous') or 'none'}"]
+        if D.get("episode_column_names"):
+            out += [f"Episode column held names, numbered in order of appearance: {D['episode_column_names']}"]
+        out += ["", "<details><summary>first row of every episode</summary>", "",
+                md_table(pd.DataFrame(D["episode_column_values"])), "", "</details>"]
     cc = D["crosscheck"]
-    out += ["", "### Cross-check with timestamp resets", "",
+    out += ["", "### Cross-check with timestamp resets (boundaries = episode column or markers)", "",
             f"- timestamp resets seen: {len(D['resets'])}",
             f"- markers whose first line is NOT a reset: {cc['markers_without_reset'] or 'none'}",
             f"- resets with NO marker (possible missed episode boundary): "

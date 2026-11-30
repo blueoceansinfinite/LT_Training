@@ -199,6 +199,22 @@ def match_episode_marker(cell, allow_number_only):
     return None
 
 
+def parse_episode_value(v, names):
+    """Episode column cell -> (episode_id, title). Numbers / 'Episode 3' / '3- title' -> that number;
+    any other text (e.g. a recording name) gets the next id in order of appearance (kept as the title)."""
+    if isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool) and float(v).is_integer():
+        return int(v), ""
+    s = str(v).strip()
+    m = _EP.match(s) or _NUM_TITLE.match(s)
+    if m:
+        return int(m.group(1)), m.group(2).strip()
+    if re.fullmatch(r"\d+(\.0+)?", s):
+        return int(float(s)), ""
+    if s not in names:
+        names[s] = len(names) + 1
+    return names[s], s
+
+
 # ----------------------------------------------------------------------------------------
 # layout
 # ----------------------------------------------------------------------------------------
@@ -249,7 +265,8 @@ def find_layout(rows, max_scan=40):
     row1 += [""] * (ncol - len(row1))
     core = {}
     for j, c in enumerate(row1):
-        for key, pref in (("global", "global"), ("speaker", "speaker"), ("transcript", "transcript"), ("time", "time")):
+        for key, pref in (("global", "global"), ("speaker", "speaker"), ("transcript", "transcript"), ("time", "time"),
+                          ("episode", "episode")):
             if key not in core and c.startswith(pref):
                 core[key] = j
     for key in ("speaker", "transcript"):
@@ -433,23 +450,47 @@ def parse_rows(rows, cfg=None):
         recs.append((excel_row, "line", r, None, (sec, kind)))
 
     # ---- episode segmentation ----
+    # priority: an 'Episode' column > episode marker rows > timestamp resets (resets always used as a cross-check)
     have_markers = bool(D["markers"])
-    D["episode_method"] = "markers" if have_markers else "timestamp_reset"
+    have_col = "episode" in L.core and any(
+        not _blank(_cell(a, L.core["episode"])) for _, kind, a, _, _ in recs if kind == "line")
+    D["episode_method"] = "episode_column" if have_col else "markers" if have_markers else "timestamp_reset"
     reset_rows = {x["row"] for x in D["resets"]}
     seg = []           # (episode_id, title, excel_row, row tuple)
     cur, cur_title = None, ""
-    if not have_markers:
+    if not have_markers and not have_col:
         cur = 1
+    names = {}
+    D["episode_column_blank_rows"] = []
+    boundaries = []    # (excel_row, new episode id) for the column method
     for excel_row, kind, a, b, ts in recs:
         if kind == "marker":
-            cur, cur_title = a, b
+            if not have_col:
+                cur, cur_title = a, b
             continue
-        if not have_markers and excel_row in reset_rows:
+        if have_col:
+            v = _cell(a, L.core["episode"])
+            if _blank(v):
+                D["episode_column_blank_rows"].append(excel_row)
+                if cur is None:
+                    D["before_first_marker"].append(excel_row)
+                    continue
+            else:
+                ep_id, title = parse_episode_value(v, names)
+                if ep_id != cur:
+                    boundaries.append((excel_row, ep_id))
+                    cur, cur_title = ep_id, title
+        elif not have_markers and excel_row in reset_rows:
             cur += 1
         if cur is None:
             D["before_first_marker"].append(excel_row)
             continue
         seg.append((cur, cur_title, excel_row, a, ts))
+    if have_col:
+        ids = [e for _, e in boundaries]
+        D["episode_column_values"] = [dict(first_row=r, episode=e) for r, e in boundaries]
+        D["episode_column_noncontiguous"] = sorted(e for e, c in Counter(ids).items() if c > 1)
+        D["episode_column_names"] = {v: k for k, v in names.items()}
 
     # cross-check markers vs resets
     marker_first_line = {}
@@ -461,11 +502,14 @@ def parse_rows(rows, cfg=None):
                 if ts2[0] is not None:
                     marker_first_line[a] = excel_row2
                     break
+    if have_col:                                   # boundaries come from the column, not marker rows
+        marker_first_line = {e: r for r, e in boundaries}
     first_lines = set(marker_first_line.values())
     D["crosscheck"] = dict(
         markers_without_reset=[dict(episode=e, first_line_row=r) for e, r in marker_first_line.items()
-                               if r not in reset_rows and e != (D["markers"][0]["episode"] if D["markers"] else None)],
-        resets_without_marker=[x for x in D["resets"] if x["row"] not in first_lines] if have_markers else [],
+                               if r not in reset_rows and e != (boundaries[0][1] if have_col and boundaries else
+                                                                D["markers"][0]["episode"] if D["markers"] else None)],
+        resets_without_marker=[x for x in D["resets"] if x["row"] not in first_lines] if (have_markers or have_col) else [],
     )
     nums = [m["episode"] for m in D["markers"]]
     D["duplicate_marker_numbers"] = sorted(n for n, c in Counter(nums).items() if c > 1)

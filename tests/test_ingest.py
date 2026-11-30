@@ -320,3 +320,32 @@ def test_number_marker_takes_title_from_other_cell():
             tuple(r), line("Teaching", "Speaker1", "b", "0:00:04")]
     _, D = I.parse_rows(rows)
     assert D["markers"][1]["title"] == "Increasing and Decreasing function"
+
+
+def test_episode_column_single_header():
+    """Layout of the real sheet (as in the derived copy): one header row, an 'Episode' column, no marker rows."""
+    h = ["Global Encoding", "Speaker", "Transcript", "Time stamp", "Factual", "Behaviourism", "Cognitivism",
+         "Constructivism", "Episode"]
+    rows = [tuple(h),
+            ("Preassessment", "Speaker1", "a", "00:00:04", 0, 1, 0, 1, 1),
+            (None, "Speaker2", "b", "00:00:09", 0, 1, 0, 1, None),          # blank -> previous episode
+            ("Teaching", "Speaker1", "c", "00:30:00", 0, 0, 1, 0, 1),
+            ("Teaching", "Speaker1", "d", "00:31:00", 0, 0, 1, 0, 2),       # no timestamp reset here
+            ("Teaching", "Speaker1", "e", "00:00:03", 0, 0, 1, 0, 3)]
+    df, D = I.parse_rows(rows)
+    assert D["episode_method"] == "episode_column"
+    assert df.groupby("episode_id").size().to_dict() == {1: 3, 2: 1, 3: 1}
+    assert D["episode_column_blank_rows"] == [3]
+    assert [m["episode"] for m in D["crosscheck"]["markers_without_reset"]] == [2]
+    assert "x_episode" not in df.columns
+
+
+def test_episode_column_with_names():
+    h = ["Speaker", "Transcript", "Time stamp", "Behaviourism", "Cognitivism", "Constructivism", "Episode name"]
+    rows = [tuple(h), ("Speaker1", "a", "0:00:01", 1, 0, 0, "20220817_124545_11b_chem_tr"),
+            ("Speaker1", "b", "0:00:02", 1, 0, 0, "Episode 7- Leaves"), ("Speaker1", "c", "0:00:03", 1, 0, 0, "17_08_math_12a"),
+            ("Speaker1", "d", "0:00:04", 1, 0, 0, "20220817_124545_11b_chem_tr")]
+    df, D = I.parse_rows(rows)
+    assert df.set_index("row_in_sheet").episode_id.to_dict() == {2: 1, 3: 7, 4: 2, 5: 1}
+    assert D["episode_column_noncontiguous"] == [1]
+    assert df.episode_title.tolist()[0] == "20220817_124545_11b_chem_tr"
