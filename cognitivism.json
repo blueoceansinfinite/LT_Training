@@ -1,0 +1,874 @@
+{
+  "label": "cognitivism",
+  "short_code": "Cog",
+  "version": "0.1",
+  "status": "draft",
+  "source": {
+    "template": "Template_for_training_Learning_theories.docx",
+    "references": [
+      "Ertmer, P.A. & Newby, T.J. (1993). Behaviorism, Cognitivism, Constructivism: Comparing Critical Features From an Instructional Design Perspective. Performance Improvement Quarterly 6(4), 50-72 (template Fig 1)",
+      "Schunk, D.H. Learning Theories: An Educational Perspective, 6th ed. (template Table 2)"
+    ]
+  },
+  "definition": "Code as Cognitivism when instruction targets internal cognitive processes involved in information processing, organisation, and regulation of learning.",
+  "core_idea": "Learning is internal information processing: the teacher gives students strategies to connect new knowledge to existing knowledge so they build mental models (schemas). Suited to 'knowing how': applying rules and facts in unfamiliar situations.",
+  "unit_of_coding": "Coders label ACTIVITY CHUNKS, not isolated sentences. Every line inside a chunk, including short student answers like 'veins' or 'yes sir', carries the label of the activity it belongs to. Judge the TARGET line together with the surrounding lines and the global encoding section, and ask: which learning theory does the teacher's intention in this stretch of class follow?",
+  "role_of_instructor": [
+    "Provides learners with strategies that connect new knowledge to existing knowledge",
+    "Organiser of content; facilitator of mental processing",
+    "Gives clear explanations and cognitive strategies"
+  ],
+  "role_of_learner": "Active. Students are mentally engaged in the discussion, either by themselves or because the teacher is promoting engagement.",
+  "role_of_environment": "Source of information; organised to support attention, memory and understanding (visual aids, structured content).",
+  "instructional_strategies": [
+    {
+      "id": "COG-S1",
+      "name": "Organisation",
+      "description": "Structuring, sequencing, chunking, hierarchies, timelines, outlining and summarising (e.g. 'so 2 types of questions...')."
+    },
+    {
+      "id": "COG-S2",
+      "name": "Rehearsal (factual + conceptual knowledge)",
+      "description": "Revisiting content to build memory networks; elaborative rather than pure repetition. Revision classes aimed at rehearsal/elaboration are Cognitivism."
+    },
+    {
+      "id": "COG-S3",
+      "name": "Elaboration",
+      "description": "Expanding information and linking it to what students know: analogies, real-life and hypothetical examples, 'why' questions, consequences."
+    },
+    {
+      "id": "COG-S4",
+      "name": "Advance organisers (conceptual + procedural knowledge)",
+      "description": "Broad opening statements, concept definitions with superordinate concept and characteristics, generalisations, comparative organisers (analogy to familiar material)."
+    },
+    {
+      "id": "COG-S5",
+      "name": "Attention",
+      "description": "Signals, movement around the room, variety of materials and gestures, interest hooks, asking students to explain in their own words; writing something wrong on the board to grab attention."
+    },
+    {
+      "id": "COG-S6",
+      "name": "Encoding",
+      "description": "Making information meaningful: mnemonics ('Dead Monkey Smell Bad'), imagery, audiovisual aids, colour-coded visual aids."
+    },
+    {
+      "id": "COG-S7",
+      "name": "Schema (metacognitive knowledge)",
+      "description": "Strategies for how to study, approach a problem or organise an answer; self-planning, monitoring, revising."
+    }
+  ],
+  "inclusion_criteria": [
+    {
+      "id": "COG-I1",
+      "rule": "'Why'-type or meaningful questions that make students elaborate, explain meaning or reason ('what do you understand by...', 'why am I saying one molar?').",
+      "strength": "strong",
+      "cue_phrases": [
+        "why",
+        "what do you understand by",
+        "what is the meaning",
+        "what does it mean",
+        "why am I saying",
+        "how does",
+        "understand the difference?",
+        "what will happen",
+        "is it clear?"
+      ]
+    },
+    {
+      "id": "COG-I2",
+      "rule": "Connecting new information to prior knowledge ('we discussed...', 'in the morning I was telling...', 'what we have learned in the mirror').",
+      "strength": "strong",
+      "cue_phrases": [
+        "we discussed",
+        "already defined",
+        "what we have learned",
+        "morning only I was telling",
+        "you solved numericals already",
+        "we relate that"
+      ]
+    },
+    {
+      "id": "COG-I3",
+      "rule": "Real-life or hypothetical examples and analogies that make the concept meaningful. (Fig 1 note: analogies from a hypothetical or new situation that make students use imagination to apply the concept indicate a dominant cognitivist/constructivist approach, strongly distinct from behaviourism.)",
+      "strength": "strong",
+      "cue_phrases": [
+        "just like",
+        "in your home",
+        "suppose",
+        "for example",
+        "in our day to day lives",
+        "same way"
+      ]
+    },
+    {
+      "id": "COG-I4",
+      "rule": "Using real-life models, objects or pictures as a teaching aid (showing/tearing a leaf, maps, diagrams, graphs, colour-coded aids).",
+      "strength": "moderate",
+      "cue_phrases": [
+        "you can see the difference",
+        "see here",
+        "this diagram",
+        "look at this"
+      ]
+    },
+    {
+      "id": "COG-I5",
+      "rule": "Asking a series of questions that give students choices (also Behaviourism, see SH-5 / COG-B2).",
+      "strength": "moderate",
+      "cue_phrases": [
+        "is it minus or plus",
+        "tree or plant?"
+      ]
+    },
+    {
+      "id": "COG-I6",
+      "rule": "Writing something wrong on the board on purpose so students notice and correct it (attention / rehearsal); giving an alternative or wrong answer and asking students to verify.",
+      "strength": "moderate",
+      "cue_phrases": []
+    },
+    {
+      "id": "COG-I7",
+      "rule": "Asking students to summarise or explain in their own words; organising what was covered ('so what we did till now').",
+      "strength": "strong",
+      "cue_phrases": [
+        "what we did till now",
+        "so 2 types of questions",
+        "can you tell the same thing",
+        "summarise",
+        "in your own words"
+      ]
+    },
+    {
+      "id": "COG-I8",
+      "rule": "In assessment: explaining the concepts or strategy needed to solve the problem without giving the solution.",
+      "strength": "strong",
+      "cue_phrases": [
+        "you have to relate",
+        "how do you find",
+        "what do we need?"
+      ]
+    },
+    {
+      "id": "COG-I9",
+      "rule": "Teacher shares or asks for metacognitive knowledge: general strategies, how to approach questions, encouraging students to speak even if wrong (MK lines are Cognitivism).",
+      "strength": "moderate",
+      "cue_phrases": [
+        "even if you are wrong",
+        "first of all always learn to",
+        "dont waste much time on thinking on that question",
+        "rough work"
+      ]
+    },
+    {
+      "id": "COG-I10",
+      "rule": "Questions that require applying conceptual knowledge in a new context that was not taught directly (not shaping/chaining).",
+      "strength": "moderate",
+      "cue_phrases": [
+        "what will happen to",
+        "if I put one more"
+      ]
+    }
+  ],
+  "exclusion_criteria": [
+    {
+      "id": "COG-X1",
+      "rule": "Only repetition, without attention to understanding or strategy use."
+    },
+    {
+      "id": "COG-X2",
+      "rule": "'Why' used as a reprimand ('why are you talking', 'why are you turning the pages') is behaviour control, not elaboration.",
+      "origin": "inferred from coded examples (verify)"
+    }
+  ],
+  "boundary_conditions": [
+    {
+      "id": "COG-B1",
+      "rule": "Questions requiring application of conceptual knowledge in a novel context are coded Cognitivism rather than Behaviourism.",
+      "also_code": []
+    },
+    {
+      "id": "COG-B2",
+      "rule": "A series of questions giving students choices is coded Behaviourism AND Cognitivism.",
+      "also_code": [
+        "behaviourism"
+      ]
+    },
+    {
+      "id": "COG-B3",
+      "rule": "Repetition with a visual aid is coded Behaviourism AND Cognitivism.",
+      "also_code": [
+        "behaviourism"
+      ]
+    },
+    {
+      "id": "COG-B4",
+      "rule": "Elaboration can also be part of discovery learning. If students are discovering in groups or working on a posed problem, Constructivism may also apply.",
+      "also_code": [
+        "constructivism"
+      ]
+    },
+    {
+      "id": "COG-B5",
+      "rule": "Teacher drawing figures alone is not enough for Cognitivism; there must be a strategy (organisation, elaboration, questioning for meaning).",
+      "also_code": []
+    }
+  ],
+  "method_table": [
+    {
+      "method": "Questioning for recall and reasoning",
+      "theory": "Cognitivism",
+      "why": "Promotes retrieval, comprehension and schema building"
+    },
+    {
+      "method": "Prompting deeper meaning (why 1 molar?)",
+      "theory": "Cognitivism",
+      "why": "Deeper cognitive engagement and understanding"
+    },
+    {
+      "method": "Visual representation (graphs, tangents)",
+      "theory": "Cognitivism",
+      "why": "Helps students build mental models"
+    },
+    {
+      "method": "Linking derivative sign to slope",
+      "theory": "Cognitivism",
+      "why": "Conceptual understanding and schema development"
+    },
+    {
+      "method": "Application of previously taught formula",
+      "theory": "Cognitivism",
+      "why": "Uses prior mental model to solve new problems"
+    },
+    {
+      "method": "Formula recall and application",
+      "theory": "Behaviourism / Cognitivism",
+      "why": "Procedural fluency through repetition"
+    }
+  ],
+  "subject_patterns": {
+    "science": "Teachers who want students to understand concepts spend time explaining meanings and asking many elaborative questions so students link prior knowledge to new information: Cognitivism.",
+    "math": "Teachers who ask students what the next step is and why they are doing it ('Why are you performing this step?') are Cognitivism. 'Why' questions are the Cognitivism indicator in math. Asking the student to come to the board and solve is also listed as a Cognitivism indicator (see open questions)."
+  },
+  "global_encoding_guide": {
+    "Preassessment": "Usually 'what' recall questions to find where students' knowledge is, plus settling-down instructions ('don't shout', 'sit down', 'look at the board'): Behaviourism (learner analysis). Becomes Cognitivism when the teacher shifts to 'why' or meaning questions ('what do you understand by...'). Making groups and assigning roles: Constructivism (with Behaviourism if the teacher is also managing behaviour).",
+    "Teaching": "Depends on the teacher's style. Deriving or dictating from the book on the board while students passively listen: Behaviourism. Organisation, rehearsal, elaboration, advance organisers, attention strategies, encoding, schema building, analogies, real-life examples, why-questions: Cognitivism. Posing the topic as a problem, group work, discovery, discussion: Constructivism.",
+    "Assessment": "Default is Behaviourism: dictating questions, factual questions, 'solve quickly', exam pressure. Becomes Cognitivism when the teacher explains the concepts or strategy needed to solve (without giving the solution) or asks why-questions that elaborate. Becomes Constructivism in group assessment conversations, peer evaluation, groups presenting and defending their work."
+  },
+  "shared_rules": [
+    {
+      "id": "SH-1",
+      "rule": "Teacher intention first. If the 'Role of the Instructor' and the 'Role of the Learner' point to different theories, follow the Role of the Instructor (the teacher's intention).",
+      "origin": "template: Table 2 note 1"
+    },
+    {
+      "id": "SH-2",
+      "rule": "The three theories are coded independently. A line can be 1 for more than one theory.",
+      "origin": "template: coded examples"
+    },
+    {
+      "id": "SH-3",
+      "rule": "Short behavioural interruptions (about 2-3 lines of discipline or instructions) inside a cognitivism chunk are coded Behaviourism AND Cognitivism, without breaking the cognitivism chunk. If scolding or off-topic instruction runs longer than about 3 lines, the cognitivism chunk is broken and those lines are Behaviourism only.",
+      "origin": "template: Rules with global encoding, Preassessment point 2"
+    },
+    {
+      "id": "SH-4",
+      "rule": "A very small cognitivism moment inside a behaviourism chunk (e.g. one application question) is coded Behaviourism AND Cognitivism, without breaking the behaviourism chunk. For very short chunks, breaking or keeping the chunk is coder discretion.",
+      "origin": "template: Teaching point 4, Assessment point 4"
+    },
+    {
+      "id": "SH-5",
+      "rule": "When it is genuinely impossible to decide between shaping/chaining (Behaviourism) and elaboration (Cognitivism), e.g. a series of choice questions while solving an example, code both.",
+      "origin": "template: Math patterns; Teaching point 5"
+    },
+    {
+      "id": "SH-6",
+      "rule": "Use the global encoding section (Preassessment / Teaching / Assessment) to locate likely switches between theories. A switch in section is often where the theory changes.",
+      "origin": "template: Teaching point 1"
+    },
+    {
+      "id": "SH-7",
+      "rule": "Lines coded as Metacognitive Knowledge (teacher shares or asks for a general strategy, self-planning, monitoring) are coded Cognitivism and are excluded from Behaviourism.",
+      "origin": "template: Miscellaneous point 1; Table 4 exclusion criteria"
+    }
+  ],
+  "visual_cues": [
+    {
+      "id": "COG-V1",
+      "cue": "Teacher holding up or manipulating an object, model, map or picture as a teaching aid (leaf, model, map)",
+      "detectable_from": "pose: teacher arm raised / extended toward class (weak proxy). The COCO detector has no class for leaf, map or model, so the object itself can't be identified without custom training",
+      "direction": "supports",
+      "strength": "moderate",
+      "origin": "template: COG-I4, encoding with audiovisual aids"
+    },
+    {
+      "id": "COG-V2",
+      "cue": "Teacher pointing at a diagram on the board while asking questions (not just writing)",
+      "detectable_from": "pose: teacher pointing + facing class alternately",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: visual representation (graphs, tangents)"
+    },
+    {
+      "id": "COG-V3",
+      "cue": "Teacher moving around the room during the lesson or while students do seat work, checking progress",
+      "detectable_from": "tracking: teacher speed / locomotion away from the front",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: attention, Table 5.1 'Movement'"
+    },
+    {
+      "id": "COG-V4",
+      "cue": "Teacher gesticulating while explaining (varied presentation, not monotone)",
+      "detectable_from": "pose: teacher wrist motion energy",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: attention, Table 5.1 'Variety: use gestures'"
+    },
+    {
+      "id": "COG-V5",
+      "cue": "Students raising hands or showing something in response to a question ('students are showing the midrib')",
+      "detectable_from": "pose: student hand_raised / arm extended",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: coder annotation '(students are showing the midrib)'",
+      "review_note": "The same gesture also occurs in Beh recall. Expect weak signal."
+    }
+  ],
+  "few_shot_examples": [
+    {
+      "id": "COG-EX1",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "3-4",
+      "global_encoding": "Preassessment",
+      "context_before": [],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "what do you understand by 0.5 molar sodium hydroxide solution"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "or what meaning you get from that?"
+        }
+      ],
+      "why": "Asks for the meaning of a concept and activates prior knowledge, not a recalled fact.",
+      "rule_ids": [
+        "COG-I1",
+        "COG-I2"
+      ]
+    },
+    {
+      "id": "COG-EX2",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "19-21",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "you are saying I come to know the concentration is 1 molar, you are absolutely right"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "now tell me, what is that 1 molar solution? why am I saying it one molar?"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "why am I not simply saying solution? there is some meaning to it, what is that ?"
+        }
+      ],
+      "why": "Prompts deeper meaning with why-questions (template method table: 'why 1 molar?').",
+      "rule_ids": [
+        "COG-I1"
+      ]
+    },
+    {
+      "id": "COG-EX3",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "74-76",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "now in your home you have common salt, you have sugar"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "if you add to a glass of water, aren't you preparing solution?"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "there you may not weigh and put directly"
+        }
+      ],
+      "why": "Real-life example that links the new concept (solution, concentration) to everyday experience.",
+      "rule_ids": [
+        "COG-I3"
+      ],
+      "review_note": "See open question on day-to-day examples (Beh+Cog vs Cog only)."
+    },
+    {
+      "id": "COG-EX4",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "251-254",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "now this is very important part"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "just like lines on our palm"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "can you see lines on your palm?"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "yes yes sir"
+        }
+      ],
+      "why": "Analogy (comparative organiser) from palm lines to leaf veins.",
+      "rule_ids": [
+        "COG-I3",
+        "COG-S4"
+      ]
+    },
+    {
+      "id": "COG-EX5",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "514-517",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker2",
+          "text": "sir banana plant has parallel venation"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "but tell me why is the colour green?"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker2",
+          "text": "chlorophyll"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "photosynthesis"
+        }
+      ],
+      "why": "In assessment the teacher moves from 'what' to 'why' questions that connect to related topics: elaboration.",
+      "rule_ids": [
+        "COG-I1"
+      ]
+    },
+    {
+      "id": "COG-EX6",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "417-420",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "KCl"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "all of you, you have to relate two information to calculate molality"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "one is no.of moles and the other is?"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "mass of solvent in kg"
+        }
+      ],
+      "why": "Gives the concepts/strategy needed to solve the problem, not the solution.",
+      "rule_ids": [
+        "COG-I8"
+      ]
+    },
+    {
+      "id": "COG-EX7",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220810_122224_chem_tr",
+      "source_lines": "416-419",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker2",
+          "text": "amu"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "amu, so what do we need? molecular mass..."
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "If I say write in grams,"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "then you call it as gram moleculas mass"
+        }
+      ],
+      "why": "Teacher elaborates on the concept (unit, gram molecular mass) at the end of a Beh assessment chunk.",
+      "rule_ids": [
+        "COG-I8",
+        "SH-4"
+      ]
+    },
+    {
+      "id": "COG-EX8",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220729_093414ah_10a_math1",
+      "source_lines": "61-63",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "So, what we did till now,"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "so 2 types of questions, there were many questions but only"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "two things we found from this AP."
+        }
+      ],
+      "why": "Organising and summarising prior problems into types (organisation / schema).",
+      "rule_ids": [
+        "COG-I7",
+        "COG-S1"
+      ]
+    },
+    {
+      "id": "COG-EX9",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220721_124928svs_10a_sci",
+      "source_lines": "8-12",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "m= v/u"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "minus v/u"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "minus v/u is it minus or plus"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker2",
+          "text": "minus"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "is it mirror or lens"
+        }
+      ],
+      "why": "Series of choice questions: could be chaining or elaboration, so the coders coded both Beh and Cog.",
+      "rule_ids": [
+        "COG-B2",
+        "SH-5"
+      ]
+    },
+    {
+      "id": "COG-EX10",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "20220810_122224_chem_tr",
+      "source_lines": "277-280",
+      "global_encoding": "(section not shown)",
+      "context_before": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "again there is a hesitation"
+        }
+      ],
+      "target": {
+        "speaker": "(speaker not shown)",
+        "text": "see this is a place where you can speak,"
+      },
+      "context_after": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "freely even if you are wrong doesn't matter"
+        },
+        {
+          "speaker": "(speaker not shown)",
+          "text": "somebody who's sitting there should also be able to hear,"
+        }
+      ],
+      "why": "Teacher shares metacognitive knowledge / encourages self-regulated participation; MK lines are Cognitivism.",
+      "rule_ids": [
+        "COG-I9",
+        "SH-7"
+      ]
+    },
+    {
+      "id": "COG-EX11",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "17_08_math_12a",
+      "source_lines": "53-57",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "(annotation row, no timestamp)",
+          "text": "Teacher giving time to write down the definition written on"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "if f'(x)"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "equal to zero equal to zero means"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "what will happen to the?"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "constant"
+        }
+      ],
+      "why": "Application of a concept to a new case not taught directly: Cog, kept inside the Beh chunk, so both.",
+      "rule_ids": [
+        "COG-I10",
+        "COG-B1",
+        "SH-4"
+      ]
+    },
+    {
+      "id": "COG-EX12",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "7-9",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "or what you understand if someone says 0.5 molar sodium hydroxide solution?"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "loudly you tell, here no disturbance in the class"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "why are you all talking..she's telling..she's only telling me?"
+        }
+      ],
+      "why": "Short discipline lines inside a Cog chunk keep the Cog label (and add Beh).",
+      "rule_ids": [
+        "SH-3"
+      ]
+    }
+  ],
+  "negative_examples": [
+    {
+      "id": "COG-NEG1",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220817_105612_12b_phy_mg",
+      "source_lines": "11-13",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "average value of AC is that steady current, steady current which sends"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "the same amount of charge to the circuit, the same amount of charge to the circuit"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "to the circuit, steady current which sent the same amount of charge to a circuit"
+        }
+      ],
+      "why": "Repeating the book definition while deriving on the board; no strategy for understanding: Behaviourism only.",
+      "rule_ids": [
+        "COG-X1"
+      ]
+    },
+    {
+      "id": "COG-NEG2",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "17_08_math_12a",
+      "source_lines": "16-18",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "tangent here then this angle"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "whether it will be acute or obtuse"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "acute angle this is"
+        }
+      ],
+      "why": "Drawing a figure without any teaching strategy is Behaviourism, even though it looks visual.",
+      "rule_ids": [
+        "COG-B5"
+      ]
+    },
+    {
+      "id": "COG-NEG3",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "484-487",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "what is your name I am forgetting"
+        },
+        {
+          "speaker": "Speaker2",
+          "text": "Ananya"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "Ananya this thick line is known as?"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker2",
+          "text": "veins"
+        }
+      ],
+      "why": "'Known as?' recall of a taught name: Behaviourism.",
+      "rule_ids": []
+    },
+    {
+      "id": "COG-NEG4",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220721_124928svs_10a_sci",
+      "source_lines": "594-596",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "call your parents"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "why are you turning the pages!"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "why are ray diagram drawing just"
+        }
+      ],
+      "why": "'Why' as a reprimand, not elaboration.",
+      "rule_ids": [
+        "COG-X2"
+      ]
+    },
+    {
+      "id": "COG-NEG5",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220810_122224_chem_tr",
+      "source_lines": "386-388",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "write down"
+        }
+      ],
+      "target": {
+        "speaker": "(speaker not shown)",
+        "text": "calculate the molecular mass of methane"
+      },
+      "context_after": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "calcualte the moleculas mass of"
+        }
+      ],
+      "why": "Dictating assessment questions.",
+      "rule_ids": []
+    }
+  ],
+  "open_questions_for_reviewer": [
+    "Day-to-day examples: Cog only (as coded in 20220817_124545_11b_chem_tr lines 74-81), or Beh + Cog as the Fig 1 note says?",
+    "Exam/answer-sheet strategies (20220726_133023ah_6a_Maths) are coded Cog via MK. Is that the rule for all 'how to write your exam' talk, or only when it is about organising/planning?",
+    "Student at the board: should it count as a Cog indicator in math (template Math section) or Beh mild (method table)? The coded example 20220729_093414ah_10a_math1 lines 454-457 is Beh only."
+  ],
+  "review": {
+    "status": "draft",
+    "reviewed_by": "",
+    "date": "",
+    "notes": ""
+  }
+}

@@ -1,0 +1,119 @@
+"""Compare every saved configuration per LT -> work/results.csv, work/reports/results.md,
+per-episode kappa box plots, and error-analysis workbooks (top-50 FP/FN per LT).
+
+  python scripts/21_evaluate.py [--B 1000] [--preds_dir work/preds]
+"""
+import argparse
+from pathlib import Path
+
+import _common  # noqa: F401
+import numpy as np
+import pandas as pd
+
+import config as C
+from _common import load_dataset
+from lt.dataset import fmt_line
+from lt.evaluate import evaluate
+from lt.report import md_table
+from lt.rules import cue_hits, load_rules
+
+ABLATION = ["tfidf_lr", "emb_lr", "zeroshot_rules", "zeroshot_rules_mined", "fewshot_rules", "fewshot_rules_mined",
+            "rag_rules", "rag_rules_mined", "lora_rules"]
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episodes)")
+ap.add_argument("--preds_dir", default=str(C.PREDS))
+ap.add_argument("--top", type=int, default=50)
+a = ap.parse_args()
+
+df = load_dataset()
+info = df.set_index("line_id")
+res, per_ep = [], []
+files = sorted(Path(a.preds_dir).glob("*__*.csv"))
+for path in files:
+    label, cfg = path.stem.split("__")
+    if "_limit" in cfg:
+        continue                                         # smoke/partial runs never enter the table
+    d = pd.read_csv(path)
+    d["episode_id"] = d.line_id.map(info.episode_id)
+    hd = d.line_id.map(info.fold) < 0
+    assert not hd.any(), f"{path.name}: Hi-Design lines in predictions"
+    s, pe, o = evaluate(d, a.B)
+    res.append(dict(label=label, config=cfg, **s))
+    per_ep.append(pe.assign(label=label, config=cfg))
+    o.to_csv(path.with_name(path.stem + ".oof.csv"), index=False)
+    print(f"{label:15s} {cfg:22s} F1 {s['F1']:.3f} [{s['F1_lo']:.3f},{s['F1_hi']:.3f}] kappa {s['kappa']:.3f} "
+          f"PR-AUC {s['PR_AUC']:.3f} n={s['n']}")
+if not res:
+    raise SystemExit(f"no prediction files in {a.preds_dir}")
+R = pd.DataFrame(res)
+R["_o"] = R.config.map(lambda c: ABLATION.index(c) if c in ABLATION else len(ABLATION))
+R = R.sort_values(["label", "_o", "config"]).drop(columns="_o")
+R.to_csv(C.WORK / "results.csv", index=False)
+PE = pd.concat(per_ep)
+PE.to_csv(C.WORK / "per_episode_kappa.csv", index=False)
+
+cols = ["config", "n", "prevalence", "F1", "F1_lo", "F1_hi", "precision", "recall", "kappa", "kappa_lo", "kappa_hi",
+        "ROC_AUC", "PR_AUC", "PR_AUC_lo", "PR_AUC_hi", "F1_fold_sd", "seg_F1", "folds_without_positives"]
+out = ["# Results (cross-validated, episode-grouped folds)", "",
+       f"Thresholds for fold k tuned on the other folds only. 95% CIs: episode-clustered bootstrap (B={a.B}). "
+       "Segment F1: activity segments (runs) matched at >= 50% overlap. Human inter-coder kappa: not available yet "
+       "(scripts/23_intercoder_kappa.py, later milestone).", ""]
+for lab in C.LABELS:
+    r = R[R.label == lab]
+    if len(r):
+        out += [f"## {lab}", "", md_table(r[[c for c in cols if c in r.columns]]), ""]
+(C.REPORTS / "results.md").write_text("\n".join(out), encoding="utf-8")
+
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    for lab in C.LABELS:
+        p = PE[(PE.label == lab)].dropna(subset=["kappa"])
+        if p.empty:
+            continue
+        cfgs = [c for c in R[R.label == lab].config]
+        fig, ax = plt.subplots(figsize=(1.2 * len(cfgs) + 2, 4))
+        ax.boxplot([p[p.config == c].kappa for c in cfgs])
+        ax.set_xticks(range(1, len(cfgs) + 1), cfgs)
+        ax.set_ylabel("per-episode kappa")
+        ax.set_title(lab)
+        plt.setp(ax.get_xticklabels(), rotation=30, ha="right")
+        fig.tight_layout()
+        fig.savefig(C.REPORTS / f"kappa_per_episode_{lab}.png", dpi=120)
+        plt.close(fig)
+except ImportError:
+    pass
+
+# error analysis for the best config per LT (by PR-AUC)
+for lab in C.LABELS:
+    r = R[R.label == lab].dropna(subset=["PR_AUC"])
+    if r.empty:
+        continue
+    best = r.sort_values("PR_AUC", ascending=False).config.iloc[0]
+    o = pd.read_csv(Path(a.preds_dir) / f"{lab}__{best}.oof.csv")
+    try:
+        rules = load_rules(lab, allow_draft=True)
+    except Exception:  # noqa: BLE001
+        rules = None
+    sheets = {}
+    for kind, sel in (("false_positives", o[(o.y == 0)].sort_values("p", ascending=False)),
+                      ("false_negatives", o[(o.y == 1)].sort_values("p"))):
+        rows = []
+        for t in sel.head(a.top).itertuples():
+            ln = info.loc[t.line_id]
+            rows.append(dict(line_id=t.line_id, episode_id=ln.episode_id, row_in_sheet=ln.row_in_sheet, fold=t.fold,
+                             p=t.p, thr=t.thr, y=t.y, section=ln.global_encoding,
+                             context_before="\n".join(fmt_line(c["speaker"], c["text"], c["annotation"]) for c in list(ln.ctx_before)),
+                             target=fmt_line(ln.speaker, ln.text, ln.annotation),
+                             context_after="\n".join(fmt_line(c["speaker"], c["text"], c["annotation"]) for c in list(ln.ctx_after)),
+                             rules_fired=", ".join(cue_hits(rules, ln.text)) if rules else "",
+                             gesture_summary="(video stage not built yet)", reviewer_comment=""))
+        sheets[kind] = pd.DataFrame(rows)
+    xl = C.REPORTS / f"errors_{lab}__{best}.xlsx"
+    with pd.ExcelWriter(xl) as w:
+        for k, v in sheets.items():
+            v.to_excel(w, sheet_name=k, index=False)
+    print(f"error analysis: {xl}")
+print(f"results: {C.REPORTS / 'results.md'}")

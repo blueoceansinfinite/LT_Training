@@ -1,0 +1,66 @@
+# LT detection — project memory
+
+Full spec: **CLAUDE_CODE_BRIEF.md** (it wins over anything else, including this file).
+
+## Summary
+We detect three learning theories (behaviourism, cognitivism, constructivism) in 48
+human-coded classroom episodes (transcript coding sheet + video). Text side: per-LT
+classifiers built in stages (TF-IDF/embedding baselines → rule-JSON prompts → few-shot →
+RAG → QLoRA on Qwen2.5-14B-Instruct). Video side: pretrained YOLO-pose → interpretable
+gesture detectors → small per-LT classifiers. Then text+video fusion, temporal smoothing,
+grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked (stub only).
+
+## Non-negotiables
+- **Three independent binary labels**, one model/prompt/adapter/RAG pool per LT. Never a 3-class label.
+- **Unit of coding = activity chunk**, not the isolated sentence. Student one-word answers carry the chunk's label.
+  Prompts must ask whether the *activity the TARGET line belongs to* follows the theory.
+- **Folds grouped by video/episode** (N_FOLDS=6, one shared `fold` column everywhere). Hi-Design excluded before folding.
+- **No leakage**: few-shot/negative examples from test-fold episodes are dropped at prompt time;
+  RAG pool = training folds only; mined cues for CV are fold-specific (train folds only);
+  stacker trained on out-of-fold preds only, nested by fold. Each path has a pytest that fails on leakage.
+- **Rule JSONs are human-owned.** Code loads and validates them (jsonschema) but never writes/edits them.
+  Suggestions go to `rules/review/*.xlsx`; only `03b_apply_review.py` merges *approved* rows.
+  Model scripts refuse `status: draft` unless `--allow-draft` (smoke tests only).
+- **Human codes are never model inputs**: Knowledge (F/C/P/M), Cognitive Process, 21st-CS columns (incl. MK)
+  are kept as `x_*` columns for analysis reports only. Phrase SH-7/BEH-X1 by teacher behaviour, not "MK".
+- **No invented numbers.** Every number in a report comes from code that ran. Guesses live in
+  `config.py`/JSON marked `# GUESS - tune`.
+- Keep sheet order (never re-sort lines by time); flag out-of-order timestamps.
+- Heavy GPU jobs: smoke test + runtime projection first; never launch a full run without approval.
+
+## Milestones
+| M | deliverable | status |
+|---|---|---|
+| M0 | nvidia-smi report; ingest + episode detection + `work/reports/ingest.md`; episode map confirmed | code + tests done; **not yet run on real sheet** |
+| M1 | A/V alignment check, offsets confirmed | — |
+| M2 | rule schema + loader, prompt builder, text mining, cue-suggestion sheets; JSONs approved | code + tests done; JSONs still draft |
+| M3 | baselines + prompting + fixed LoRA; smoke test green | code done; GPU paths unexecuted (no CUDA on Mac) |
+| M4 | full text runs + evaluation (`results.md`) | — |
+| M5 | pose + gesture detectors + QA overlays | — |
+| M6 | video mining + visual-cue evidence + video models | — |
+| M7 | fusion + smoothing + inter-coder kappa | — |
+| M8 | dashboard | — |
+
+One milestone at a time; at the end of each: run all tests, show real outputs, list open issues,
+update this file, commit, stop.
+
+## Commands
+```
+pytest -q                      # all tests
+pytest -q tests/test_ingest.py # ingest parsers only
+python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
+```
+
+## Machines
+- GPU box (Windows): NVIDIA RTX 4090, 24 GB VRAM (user-reported; confirm with `nvidia-smi` there), shared with
+  other jobs. Data lives there: `D:\kviiisc_mp4data_48epi\kviisc_48epi_compress\{1..48}.mp4` + `transcription.xlsx`.
+- Mac (M2 Pro, 16 GB, no CUDA): CPU-only work (ingest, tests). No Qwen/QLoRA/YOLO runs here.
+- 24 GB plan (brief): 14B 4-bit inference OK (~10-12 GB); LoRA at bs 1-2 + higher grad accumulation;
+  measure peak memory in the smoke test. GPU is shared, so always pass `--max-gpu-mem`.
+
+## Layout notes
+- Package code in `lt/`, thin CLIs in `scripts/` (numbered), tests in `tests/`, caches in `work/` (gitignored).
+- `Draft Code/` holds the original pre-brief scripts (reference only; superseded).
+- Rule JSONs still at repo root (move to `rules/` not yet approved); `lt/rules.rule_path` falls back to root.
+- MAX_PROMPT_TOKENS raised from brief's 1536 (rules alone ~1.6k tokens): 2048 LoRA / 3072 inference — confirm in smoke test.
+- Folds: greedy, CON episodes spread first (`lt/folds.py`), not StratifiedGroupKFold.

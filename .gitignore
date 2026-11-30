@@ -1,0 +1,15 @@
+work/
+data/videos/
+data/*.xlsx
+*.mp4
+*.m4v
+*.safetensors
+*.bin
+*.pt
+*.pth
+adapters/
+.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+~$*

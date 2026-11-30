@@ -1,0 +1,90 @@
+"""All paths, constants, model names and thresholds.
+
+Anything marked  # GUESS - tune  is a starting value, not a fact about the data.
+Paths can be overridden with environment variables (useful on the Windows GPU box), e.g.
+    set LT_EXCEL=D:\\kviiisc_mp4data_48epi\\kviisc_48epi_compress\\transcription.xlsx
+    set LT_VIDEO_DIR=D:\\kviiisc_mp4data_48epi\\kviisc_48epi_compress
+"""
+import os
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+
+
+def _p(env, default):
+    return Path(os.environ.get(env, default))
+
+
+# ---------- paths ----------
+DATA_DIR = _p("LT_DATA_DIR", ROOT / "data")
+EXCEL_PATH = _p("LT_EXCEL", DATA_DIR / "transcription.xlsx")
+SHEET_NAME = os.environ.get("LT_SHEET") or None     # None = first sheet that has a 'Transcript' header
+EPISODE_MAP = _p("LT_EPISODE_MAP", DATA_DIR / "episode_map.csv")
+VIDEO_DIR = _p("LT_VIDEO_DIR", DATA_DIR / "videos")
+VIDEO_NAME_PATTERN = "{episode_id}.mp4"               # videos on the GPU box are 1.mp4 ... 48.mp4
+RULES_DIR = _p("LT_RULES_DIR", ROOT / "rules")
+WORK = _p("LT_WORK", ROOT / "work")
+
+LINES_PARQUET = WORK / "lines.parquet"
+DATASET_PARQUET = WORK / "dataset.parquet"
+REPORTS = WORK / "reports"
+PREDS = WORK / "preds"
+LOGS = WORK / "logs"
+
+# ---------- task ----------
+LABELS = ["behaviourism", "cognitivism", "constructivism"]
+SHORT = {"behaviourism": "BEH", "cognitivism": "COG", "constructivism": "CON"}
+N_EPISODES_EXPECTED = 48
+N_FOLDS = 6
+SEED = 42
+HIDESIGN_IDS: list = []          # episode_ids of the Hi-Design class (parked); also via is_hidesign in episode_map
+
+# ---------- ingest ----------
+MAX_LINE_SEC = 20                # end = min(next start, start + MAX_LINE_SEC)
+LAST_LINE_SEC = 5                # last line / out-of-order next start -> start + 5 s
+GAP_FLAG_SEC = 60                # report gaps larger than this
+RESET_PREV_MIN_SEC = 120         # GUESS - tune: a "timestamp reset" = previous start >= this ...
+RESET_CUR_MAX_SEC = 90           # GUESS - tune: ... and current start <= this
+LABEL_BLANK_AS = 0               # GUESS - tune: blank LT cell on a coded line counts as 0 (reported per episode)
+KEEP_INLINE_ANNOTATIONS_IN_TEXT = False
+DEFAULT_TEACHER_SPEAKER = "Speaker1"
+
+# ---------- dataset / prompts ----------
+CONTEXT = 5                      # lines of context before/after the target
+# Brief says 1536, but the draft rule JSONs alone render to ~1.6k tokens (BEH zero-shot) and ~2.9k with all
+# few-shot examples (word-count estimate; smoke test prints exact Qwen counts). 1536 cannot hold COG few-shot
+# even after every allowed drop. GUESS - tune after the smoke test:
+MAX_PROMPT_TOKENS = 2048          # LoRA train/score prompts (rules + context, no examples)
+MAX_PROMPT_TOKENS_INFER = 3072    # zero-shot / few-shot / RAG scoring
+K_PER_CLASS = 4                  # RAG examples per class
+MIN_FEWSHOT_PER_CLASS = 2        # trimming never goes below this
+N_MINED_CUES = 15                # GUESS - tune: fold-mined cue phrases appended to the prompt (rules+mined configs)
+
+# ---------- mining ----------
+MIN_EPISODE_SUPPORT = 5          # n-gram must occur in >= 5 episodes
+NGRAM_MAX = 3
+MINING_PRIOR_SCALE = 0.01        # GUESS - tune: informative Dirichlet prior strength (Monroe et al. 2008)
+
+# ---------- models ----------
+LLM = "Qwen/Qwen2.5-14B-Instruct"
+LLM_FALLBACK = "Qwen/Qwen2.5-7B-Instruct"
+EMB = "BAAI/bge-base-en-v1.5"
+
+# ---------- LoRA ----------
+LORA_R = 16
+LORA_ALPHA = 32
+LORA_DROPOUT = 0.05
+LORA_TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+LORA_BS = 1                      # RTX 4090 24 GB, shared GPU: start at bs 1-2 (brief); measure in smoke test
+LORA_ACCUM = 32                  # effective batch 32
+LORA_LR = 1e-4
+LORA_EPOCHS = 1
+LORA_MAX_POS_WEIGHT = 5.0        # mild class reweighting: w1 = min(sqrt(neg/pos), this)
+MAX_GPU_MEM = "20GiB"            # GPU is shared; leave headroom
+
+# ---------- video (later milestones) ----------
+VIDEO_FPS = 2
+POSE_WEIGHTS = "yolo11m-pose.pt"
+POSE_IMGSZ = 1280
+LINE_PAD_SEC = 1
+ACTIVITY_WIN_SEC = 30

@@ -1,0 +1,706 @@
+{
+  "label": "constructivism",
+  "short_code": "Con",
+  "version": "0.1",
+  "status": "draft",
+  "source": {
+    "template": "Template_for_training_Learning_theories.docx",
+    "references": [
+      "Ertmer, P.A. & Newby, T.J. (1993). Behaviorism, Cognitivism, Constructivism: Comparing Critical Features From an Instructional Design Perspective. Performance Improvement Quarterly 6(4), 50-72 (template Fig 1)",
+      "Schunk, D.H. Learning Theories: An Educational Perspective, 6th ed. (template Table 2)"
+    ]
+  },
+  "definition": "Code as Constructivism when learning emphasises meaning-making through context-rich tasks, learner control, and application of knowledge beyond the given information.",
+  "core_idea": "Learners actively construct knowledge through exploration, problem solving and social interaction. The teacher guides and scaffolds instead of delivering answers. Suited to ill-defined problems and reflection-in-action.",
+  "unit_of_coding": "Coders label ACTIVITY CHUNKS, not isolated sentences. Every line inside a chunk, including short student answers like 'veins' or 'yes sir', carries the label of the activity it belongs to. Judge the TARGET line together with the surrounding lines and the global encoding section, and ask: which learning theory does the teacher's intention in this stretch of class follow?",
+  "role_of_instructor": [
+    "Aids learners in exploring topics and coming to their own understanding by asking questions",
+    "Guide and co-learner; facilitates exploration and inquiry; scaffolds learning experiences",
+    "Uses discovery learning, inquiry (Socratic) teaching, peer-assisted learning, discussions and debates"
+  ],
+  "role_of_learner": "Active. Students discuss among group members and with other groups; they construct knowledge through interaction and reflection.",
+  "role_of_environment": "Context for social interaction and exploration; rich in resources (materials, primary data, field sites) and chances for meaning-making.",
+  "instructional_strategies": [
+    {
+      "id": "CON-S1",
+      "name": "Discovery learning",
+      "description": "Students search, manipulate, explore and investigate to find principles themselves; teacher arranges the activity (e.g. classifying animals by similarities)."
+    },
+    {
+      "id": "CON-S2",
+      "name": "Inquiry (Socratic) teaching",
+      "description": "Teacher repeatedly questions students to make them form and test hypotheses, predict, and derive general principles ('Try it')."
+    },
+    {
+      "id": "CON-S3",
+      "name": "Peer-assisted learning",
+      "description": "Peers act as teachers: peer tutoring, group leaders explaining to members, cooperative learning, assigned roles."
+    },
+    {
+      "id": "CON-S4",
+      "name": "Discussions and debates",
+      "description": "Open questions without one right answer; students present and defend positions; class weighs different explanations."
+    },
+    {
+      "id": "CON-S5",
+      "name": "Problem / project-based and real-world tasks",
+      "description": "Posing the topic as a problem of emerging relevance; field visits; integrated units."
+    }
+  ],
+  "inclusion_criteria": [
+    {
+      "id": "CON-I1",
+      "rule": "GROUP RULE: Constructivism happens in groups. Students are put into groups or pairs to work, discuss, identify, solve or explain together, especially with little interference from the teacher.",
+      "strength": "strong",
+      "origin": "template Table 4 (group activities with very little interference from the mentor) + Aanya's group rule; 'pairs' added by me (verify)",
+      "cue_phrases": [
+        "you have to work in a group",
+        "each group will",
+        "one group go this side",
+        "leader",
+        "remaining groups",
+        "of your group should explain",
+        "with your partner",
+        "discuss in your group"
+      ],
+      "note": "The last two cue phrases are generic suggestions, not from your transcripts. 'group members' was deliberately left out: in 20220801_130515_6A_Sci_Svs line 481 it appears in a Beh-only line."
+    },
+    {
+      "id": "CON-I2",
+      "rule": "Posing the topic as a problem for students to solve or find out (meaningful learning), rather than telling the answer.",
+      "strength": "strong",
+      "cue_phrases": [
+        "you have to find out",
+        "how can we find",
+        "come up with",
+        "what do you think",
+        "try it"
+      ]
+    },
+    {
+      "id": "CON-I3",
+      "rule": "Peer teaching and assigned roles: a student/leader explains to group members; students teach each other.",
+      "strength": "strong",
+      "cue_phrases": [
+        "duty of the leader",
+        "they have to teach them",
+        "leaders will explain",
+        "explain your members"
+      ]
+    },
+    {
+      "id": "CON-I4",
+      "rule": "Exploration and discovery outside the given information: going outside the classroom, observing, collecting data, manipulating materials, testing predictions.",
+      "strength": "moderate",
+      "cue_phrases": [
+        "go to the ground",
+        "find out",
+        "try it",
+        "observe",
+        "collect"
+      ]
+    },
+    {
+      "id": "CON-I5",
+      "rule": "Discussion or debate where students' points of view are sought and valued; students present and defend their work; groups evaluate each other's work.",
+      "strength": "moderate",
+      "cue_phrases": [
+        "present",
+        "defend",
+        "share with the other groups",
+        "what is your opinion",
+        "why do you think that",
+        "how did you arrive"
+      ]
+    },
+    {
+      "id": "CON-I6",
+      "rule": "Teacher keeps questioning instead of confirming the answer, so students discover the principle themselves (Anna balance example).",
+      "strength": "moderate",
+      "cue_phrases": [
+        "try it",
+        "how many more do you think"
+      ]
+    }
+  ],
+  "exclusion_criteria": [
+    {
+      "id": "CON-X1",
+      "rule": "Highly structured instruction with predefined pathways and outcomes."
+    },
+    {
+      "id": "CON-X2",
+      "rule": "Emphasis on recall, explanation, or procedural execution without contextualisation (template). Extension: this holds even if the words 'group' or 'all of you' appear.",
+      "origin": "template + extension inferred from coded examples (verify)"
+    },
+    {
+      "id": "CON-X3",
+      "rule": "A single student solving at the board for the class is not peer-assisted learning (coded Beh in the data).",
+      "origin": "inferred from coded examples (verify)"
+    }
+  ],
+  "boundary_conditions": [
+    {
+      "id": "CON-B1",
+      "rule": "Teacher divides students into groups for learning collaboratively AND uses behaviour-modulation strategies (moving students, ordering, assigning places): code Constructivism AND Behaviourism.",
+      "also_code": [
+        "behaviourism"
+      ]
+    },
+    {
+      "id": "CON-B2",
+      "rule": "When several activities happen together (e.g. elaboration within a group discovery task), code Constructivism AND Cognitivism.",
+      "also_code": [
+        "cognitivism"
+      ]
+    },
+    {
+      "id": "CON-B3",
+      "rule": "Lines inside a group-activity chunk that are about organising the activity (how many girls, where to stand) still carry Constructivism if the purpose is group learning.",
+      "also_code": [
+        "behaviourism"
+      ],
+      "origin": "inferred from coded examples (20220801_130515_6A_Sci_Svs lines 3-30 are all Beh + Con); but lines 62 and 69 there ('no ..just wait wait', 'just wait a minute...') are Beh only, so pure waiting/discipline lines break it (verify)"
+    }
+  ],
+  "subject_patterns": {
+    "science": "Group identification tasks (e.g. herbs, shrubs, trees; leaf venation), field work outside the classroom, investigations with data and maps.",
+    "math": "Teacher divides students into groups to find different strategies for a general formula (e.g. area of a triangle) instead of giving the formula."
+  },
+  "global_encoding_guide": {
+    "Preassessment": "Usually 'what' recall questions to find where students' knowledge is, plus settling-down instructions ('don't shout', 'sit down', 'look at the board'): Behaviourism (learner analysis). Becomes Cognitivism when the teacher shifts to 'why' or meaning questions ('what do you understand by...'). Making groups and assigning roles: Constructivism (with Behaviourism if the teacher is also managing behaviour).",
+    "Teaching": "Depends on the teacher's style. Deriving or dictating from the book on the board while students passively listen: Behaviourism. Organisation, rehearsal, elaboration, advance organisers, attention strategies, encoding, schema building, analogies, real-life examples, why-questions: Cognitivism. Posing the topic as a problem, group work, discovery, discussion: Constructivism.",
+    "Assessment": "Default is Behaviourism: dictating questions, factual questions, 'solve quickly', exam pressure. Becomes Cognitivism when the teacher explains the concepts or strategy needed to solve (without giving the solution) or asks why-questions that elaborate. Becomes Constructivism in group assessment conversations, peer evaluation, groups presenting and defending their work."
+  },
+  "shared_rules": [
+    {
+      "id": "SH-1",
+      "rule": "Teacher intention first. If the 'Role of the Instructor' and the 'Role of the Learner' point to different theories, follow the Role of the Instructor (the teacher's intention).",
+      "origin": "template: Table 2 note 1"
+    },
+    {
+      "id": "SH-2",
+      "rule": "The three theories are coded independently. A line can be 1 for more than one theory.",
+      "origin": "template: coded examples"
+    },
+    {
+      "id": "SH-3",
+      "rule": "Short behavioural interruptions (about 2-3 lines of discipline or instructions) inside a cognitivism chunk are coded Behaviourism AND Cognitivism, without breaking the cognitivism chunk. If scolding or off-topic instruction runs longer than about 3 lines, the cognitivism chunk is broken and those lines are Behaviourism only.",
+      "origin": "template: Rules with global encoding, Preassessment point 2"
+    },
+    {
+      "id": "SH-4",
+      "rule": "A very small cognitivism moment inside a behaviourism chunk (e.g. one application question) is coded Behaviourism AND Cognitivism, without breaking the behaviourism chunk. For very short chunks, breaking or keeping the chunk is coder discretion.",
+      "origin": "template: Teaching point 4, Assessment point 4"
+    },
+    {
+      "id": "SH-5",
+      "rule": "When it is genuinely impossible to decide between shaping/chaining (Behaviourism) and elaboration (Cognitivism), e.g. a series of choice questions while solving an example, code both.",
+      "origin": "template: Math patterns; Teaching point 5"
+    },
+    {
+      "id": "SH-6",
+      "rule": "Use the global encoding section (Preassessment / Teaching / Assessment) to locate likely switches between theories. A switch in section is often where the theory changes.",
+      "origin": "template: Teaching point 1"
+    },
+    {
+      "id": "SH-7",
+      "rule": "Lines coded as Metacognitive Knowledge (teacher shares or asks for a general strategy, self-planning, monitoring) are coded Cognitivism and are excluded from Behaviourism.",
+      "origin": "template: Miscellaneous point 1; Table 4 exclusion criteria"
+    }
+  ],
+  "visual_cues": [
+    {
+      "id": "CON-V1",
+      "cue": "GROUP RULE (visual): students sitting or standing in two or more tight clusters facing each other, sustained for a while",
+      "detectable_from": "pose: group_cluster (>=2 clusters of >=3 students, sustained >= 20 s) + facing_each_other",
+      "direction": "supports",
+      "strength": "strong",
+      "origin": "human: 'in a group constructivism will happen'; template CON-I1",
+      "review_note": "Verify against the ground truth before locking the strength (P(Con=1 | groups) vs base rate)."
+    },
+    {
+      "id": "CON-V2",
+      "cue": "Students moving across the room to form groups ('boys this side, girls that side')",
+      "detectable_from": "tracking: many student tracks moving at once, followed by new clusters (needs a mass_movement detector)",
+      "direction": "supports",
+      "strength": "moderate",
+      "origin": "template: 20220801_130515_6A_Sci_Svs preassessment"
+    },
+    {
+      "id": "CON-V3",
+      "cue": "Teacher circulating between groups with little talking to the whole class",
+      "detectable_from": "tracking: teacher near successive student clusters away from the front",
+      "direction": "supports",
+      "strength": "moderate",
+      "origin": "template: 'group activities with very little interference from the mentor'"
+    },
+    {
+      "id": "CON-V4",
+      "cue": "One student standing and talking to their seated group (leader explaining to members)",
+      "detectable_from": "pose: student_standing inside a cluster",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: CON-I3 leaders explain to members"
+    },
+    {
+      "id": "CON-V5",
+      "cue": "A student or group representative at the front presenting group work to the class",
+      "detectable_from": "pose: non-teacher standing at the front for a longer stretch while teacher is to the side",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: Vignette_Sci_7 assessment conversation"
+    },
+    {
+      "id": "CON-V6",
+      "cue": "Class outside the classroom / manipulating materials (leaves, models, balance)",
+      "detectable_from": "not detectable with the planned pose/COCO detectors (would need a scene classifier); keep for human coding only",
+      "direction": "supports",
+      "strength": "weak",
+      "origin": "template: exploration, field visits"
+    },
+    {
+      "id": "CON-V7",
+      "cue": "Whole class in rows facing the front with the teacher talking (no clusters)",
+      "detectable_from": "pose: whole_class_facing_front, no group_cluster",
+      "direction": "argues_against",
+      "strength": "moderate",
+      "origin": "template: traditional class vs constructivist class"
+    }
+  ],
+  "few_shot_examples": [
+    {
+      "id": "CON-EX1",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "16-19",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "herbs shurbs and tree"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "so here one group go this side"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "boy will go this side and girls will go this side"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "and each group will identify"
+        }
+      ],
+      "why": "Teacher sets up a group identification task; organising lines are also Beh.",
+      "rule_ids": [
+        "CON-I1",
+        "CON-B1"
+      ]
+    },
+    {
+      "id": "CON-EX2",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "19-22",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "and each group will identify"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "the shrub and herb"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "what you have to identify these are the trees"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "but you have to find out"
+        }
+      ],
+      "why": "Students have to find out for themselves in groups (discovery).",
+      "rule_ids": [
+        "CON-I1",
+        "CON-I2"
+      ]
+    },
+    {
+      "id": "CON-EX3",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "29-30",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "move this way girls move this side"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "you have to work in a group"
+      },
+      "context_after": [],
+      "why": "Explicit group-work instruction.",
+      "rule_ids": [
+        "CON-I1"
+      ]
+    },
+    {
+      "id": "CON-EX4",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "62-65",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "no ..just wait wait"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "and listen every member"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "of your group should explain so this is the"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "duty of the leader they have to teach them"
+        }
+      ],
+      "why": "Assigning roles: group leaders teach their members (peer-assisted learning).",
+      "rule_ids": [
+        "CON-I3",
+        "CON-S3"
+      ]
+    },
+    {
+      "id": "CON-EX5",
+      "label": 1,
+      "also_coded": [
+        "behaviourism"
+      ],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "69-71",
+      "global_encoding": "Preassessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "just wait a minute wait wait one by one you are"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "sit there explain your members remaining groups will"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "sit there and leaders will explain there members"
+        }
+      ],
+      "why": "Peer explanation inside groups.",
+      "rule_ids": [
+        "CON-I3"
+      ]
+    },
+    {
+      "id": "CON-EX6",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "Vignette_Sci_7",
+      "source_lines": "row 8",
+      "global_encoding": "Instructional Activities",
+      "context_before": [],
+      "target": {
+        "speaker": "Teacher (vignette)",
+        "text": "I began the unit by presenting the students with a letter from County Commissioner Fred Luckino that posed a problem for them to consider."
+      },
+      "context_after": [
+        {
+          "speaker": "Teacher (vignette)",
+          "text": "The letter (Attachment A) asked whether it would be prudent to develop, at considerable cost, a plan for evacuating the county in case a volcanic eruption occurred in the region."
+        }
+      ],
+      "why": "Topic posed as a real-world problem for students to solve.",
+      "rule_ids": [
+        "CON-I2",
+        "CON-S5"
+      ],
+      "review_note": "Narrative vignette, not a classroom transcript. Useful for the definition, weaker as a few-shot example for line-level transcripts."
+    },
+    {
+      "id": "CON-EX7",
+      "label": 1,
+      "also_coded": [
+        "cognitivism"
+      ],
+      "source_episode": "Vignette_Sci_7",
+      "source_lines": "row 13",
+      "global_encoding": "Discussion and Teaching",
+      "context_before": [],
+      "target": {
+        "speaker": "Teacher (vignette)",
+        "text": "I selected five diverse, high-quality pieces for students to present and \"defend\" to their classmates."
+      },
+      "context_after": [
+        {
+          "speaker": "Teacher (vignette)",
+          "text": "In the midst of the debate I reminded students that consensus about why volcanoes erupt was not the goal of the conversation."
+        }
+      ],
+      "why": "Students present and defend their ideas; diversity of views is valued (discussion/debate).",
+      "rule_ids": [
+        "CON-I5",
+        "CON-S4"
+      ]
+    },
+    {
+      "id": "CON-EX8",
+      "label": 1,
+      "also_coded": [
+        "cognitivism"
+      ],
+      "source_episode": "Vignette_Sci_7",
+      "source_lines": "row 34",
+      "global_encoding": "Assessment",
+      "context_before": [],
+      "target": {
+        "speaker": "Teacher (vignette)",
+        "text": "Before applying this rubric, however, I invited students to share their letters with the other groups. Students in those groups were to use the rubric to evaluate each letter they read."
+      },
+      "context_after": [],
+      "why": "Peer evaluation between groups during assessment.",
+      "rule_ids": [
+        "CON-I5",
+        "CON-S3"
+      ]
+    },
+    {
+      "id": "CON-EX9",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "Template textbook example (Brooks & Brooks 1999)",
+      "source_lines": "Anna balance",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Teacher",
+          "text": "How many links does it take to balance one washer?"
+        },
+        {
+          "speaker": "Anna",
+          "text": "Four."
+        }
+      ],
+      "target": {
+        "speaker": "Teacher",
+        "text": "If I placed one more washer on this side, how many more links do you think we would need to balance it?"
+      },
+      "context_after": [
+        {
+          "speaker": "Anna",
+          "text": "One."
+        },
+        {
+          "speaker": "Teacher",
+          "text": "Try it."
+        }
+      ],
+      "why": "Teacher keeps questioning and lets the student test her prediction with materials (discovery).",
+      "rule_ids": [
+        "CON-I6",
+        "CON-I4"
+      ],
+      "review_note": "Textbook example, not from your data."
+    },
+    {
+      "id": "CON-EX10",
+      "label": 1,
+      "also_coded": [],
+      "source_episode": "Template Table 2 example",
+      "source_lines": "area of triangle",
+      "global_encoding": "Teaching",
+      "context_before": [
+        {
+          "speaker": "Teacher",
+          "text": "(paraphrase) A mentor poses the topic as a problem: how the area of a triangle can be calculated."
+        }
+      ],
+      "target": {
+        "speaker": "Teacher",
+        "text": "(paraphrase) The teacher divides the students into groups to come up with different strategies to find the general formula of the area of the triangle."
+      },
+      "context_after": [],
+      "why": "Problem posed + groups generate their own strategies.",
+      "rule_ids": [
+        "CON-I1",
+        "CON-I2"
+      ],
+      "review_note": "Template Table 2 describes this situation; it is not transcript speech. Consider dropping it from few-shot prompts."
+    }
+  ],
+  "negative_examples": [
+    {
+      "id": "CON-NEG1",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "481-482",
+      "global_encoding": "(section before Assessment, not shown)",
+      "context_before": [],
+      "target": {
+        "speaker": "(speaker not shown)",
+        "text": "to your group members"
+      },
+      "context_after": [
+        {
+          "speaker": "(speaker not shown)",
+          "text": "here we are not only for few people or students"
+        }
+      ],
+      "why": "Mentions 'group', but it is coded Beh only (no group learning activity in these lines).",
+      "rule_ids": [
+        "CON-X2"
+      ]
+    },
+    {
+      "id": "CON-NEG2",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220729_093414ah_10a_math1",
+      "source_lines": "453-456",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker2",
+          "text": "maam,"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "who will come here and solve on the board"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "kruthika"
+        },
+        {
+          "speaker": "Speaker1",
+          "text": "who is kruthika"
+        }
+      ],
+      "why": "One student solving at the board: not peer-assisted learning (coded Beh).",
+      "rule_ids": [
+        "CON-X3"
+      ]
+    },
+    {
+      "id": "CON-NEG3",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "429-431",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "5 times you have to tell now"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "all of you tell, given mass by?"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker2",
+          "text": "molar mass"
+        }
+      ],
+      "why": "Whole-class answering ('all of you tell') is not collaboration. This chunk is coded Cognitivism (the teacher is giving the strategy), Con = 0.",
+      "rule_ids": [
+        "CON-X2"
+      ]
+    },
+    {
+      "id": "CON-NEG4",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220801_130515_6A_Sci_Svs",
+      "source_lines": "505-507",
+      "global_encoding": "Assessment",
+      "context_before": [
+        {
+          "speaker": "Speaker1",
+          "text": "now see here"
+        }
+      ],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "now here just I want to tear this one"
+      },
+      "context_after": [
+        {
+          "speaker": "Speaker1",
+          "text": "you can see the difference between these two"
+        }
+      ],
+      "why": "The teacher demonstrates with an object; students watch. Cognitivism (visual aid), not discovery by students.",
+      "rule_ids": []
+    },
+    {
+      "id": "CON-NEG5",
+      "label": 0,
+      "also_coded": [],
+      "source_episode": "20220817_124545_11b_chem_tr",
+      "source_lines": "20",
+      "global_encoding": "Preassessment",
+      "context_before": [],
+      "target": {
+        "speaker": "Speaker1",
+        "text": "now tell me, what is that 1 molar solution? why am I saying it one molar?"
+      },
+      "context_after": [],
+      "why": "Why-questions to the whole class led by the teacher: Cognitivism, not constructivist inquiry.",
+      "rule_ids": []
+    }
+  ],
+  "open_questions_for_reviewer": [
+    "How strong should the group rule be? Proposed: 'strong' for the text cue (explicit group-work instruction) and decided from data for the video cue. Should grouping that the teacher tightly controls still count?",
+    "Constructivism examples from your own transcripts are few (mostly 20220801_130515_6A_Sci_Svs). Can you point to 2-3 more episodes with group work so the few-shot set is not all from one class?",
+    "Vignette_Sci_7 is narrative text, not a transcript. Keep it as few-shot examples, or keep it only for the definition?"
+  ],
+  "review": {
+    "status": "draft",
+    "reviewed_by": "",
+    "date": "",
+    "notes": ""
+  }
+}

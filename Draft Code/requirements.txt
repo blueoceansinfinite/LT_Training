@@ -1,0 +1,11 @@
+torch
+transformers>=4.50
+accelerate
+bitsandbytes
+peft
+sentence-transformers
+ultralytics
+opencv-python
+scikit-learn
+pandas
+numpy
