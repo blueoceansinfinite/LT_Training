@@ -53,6 +53,7 @@ for cfg in a.config:
         name = cfg + ("_mined" if a.mined else "") + (f"_limit{a.limit}" if a.limit else "")
         expected = {f: len(train_test_idx(df, f, lab)[1]) for f in a.folds} if not a.limit else None
         done = set() if a.force else done_folds(out, lab, name, expected)
+        log.info(f"=== {lab} {name}: folds {a.folds}, done already {sorted(done)} ===")
         for f in a.folds:
             if f in done:
                 log.info(f"skip {lab} {name} fold {f} (done)")
@@ -60,10 +61,16 @@ for cfg in a.config:
             mined = mined_for_fold(C.WORK, lab, f, C.N_MINED_CUES) if a.mined else None
             preds, meta = run_fold(df, lab, cfg, f, rules[lab], tok, model, ids, render, count,
                                    C.MAX_PROMPT_TOKENS_INFER, name2ep, E, C.K_PER_CLASS, mined, a.bs, a.limit,
-                                   min_per_class=C.MIN_FEWSHOT_PER_CLASS, max_per_episode=C.RAG_MAX_PER_EPISODE, prefix_cache=not a.no_prefix_cache)
+                                   min_per_class=C.MIN_FEWSHOT_PER_CLASS, max_per_episode=C.RAG_MAX_PER_EPISODE,
+                                   prefix_cache=not a.no_prefix_cache,
+                                   cache_dir=C.WORK / "cache" / "prompting" / f"{lab}__{name}__{rule_meta(rules[lab])['rules_sha256']}" / f"fold{f}",
+                                   progress_name=f"prompting__{lab}__{name}", log=log.info)
             meta["peak_gpu_gib"] = peak_mem_gib()
             save_preds(out, lab, name, preds, meta=dict(**rule_meta(rules[lab]), model=a.model,
                                                         max_prompt_tokens=C.MAX_PROMPT_TOKENS_INFER, folds={f: meta}))
+            import shutil
+            shutil.rmtree(C.WORK / "cache" / "prompting" / f"{lab}__{name}__{rule_meta(rules[lab])['rules_sha256']}" / f"fold{f}",
+                          ignore_errors=True)                          # fold saved: its chunk cache is no longer needed
             log.info(f"{lab} {name} fold {f}: n={meta['n']} {meta['sec_per_line']:.3f}s/line tokens "
                      f"mean {meta['tokens_mean']:.0f} max {meta['tokens_max']} trimmed {meta['lines_trimmed']} "
                      f"drops {meta['drops']} peak {meta['peak_gpu_gib']} GiB")

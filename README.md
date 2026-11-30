@@ -56,6 +56,12 @@ python scripts/06_lora_finetune.py --label <LT> --fold 0
 python scripts/21_evaluate.py          # -> work/reports/results.md, error-analysis xlsx
 ```
 
+## Progress and resuming
+
+`python scripts/status.py --watch 60` shows every stage, finished folds, adapters and live jobs (step/total, ETA).
+Prompting saves scores every 512 lines; LoRA checkpoints every 25 steps, every 10 minutes and on Ctrl+C/crash.
+Rerun the same command to resume. Windows: `run_all.ps1`, paths in a gitignored `local.env` (see HANDOFF.md).
+
 ## Performance notes
 
 - Prompts put every static part (rules, mined cues, fixed few-shot block) first; the scorer encodes that shared prefix

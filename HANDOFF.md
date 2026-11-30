@@ -1,0 +1,108 @@
+# Handoff: running the LT pipeline on the GPU machine
+
+Audience: the Claude Code session on the Windows GPU machine (RTX 4090, 24 GB, shared with other jobs).
+Read this file first, then `CLAUDE.md` (non-negotiables) and `CLAUDE_CODE_BRIEF.md` (full spec; it wins on conflicts).
+
+## 1. What exists (written on a Mac without CUDA)
+
+- Text pipeline, milestones M0-M3 of the brief: `lt/` package + numbered CLIs in `scripts/`.
+  ingest (00) -> dataset/folds (01) -> text mining (02) -> cue-review sheets (03/03b) -> embeddings (03c)
+  -> baselines (04) -> Qwen prompting: zeroshot/fewshot/rag (05) -> QLoRA per LT per fold (06)
+  -> smoke-test gate (07) -> evaluation (21). `scripts/status.py` shows progress. `22` is a stub (parked).
+- Not built yet (later milestones): A/V alignment (M1), video pipeline (M5-M6), fusion (M7), dashboard (M8).
+- 135 pytest tests. They include the GPU code paths run on CPU with a tiny random Qwen2 model
+  (scoring, shared-prefix KV cache, 05, 06 train/crash/resume/score, 07).
+
+## 2. What has NOT been verified (your first job)
+
+1. The real coding sheet. `lt/ingest.py` was written from the brief's description and a derived copy of the
+   data (no transcript text). Expect layout surprises. Inspect the real sheet with openpyxl BEFORE trusting the
+   parser: header rows, where episode markers are, LT column names, label value styles, timestamp formats,
+   annotation rows. Report every difference to the user; don't silently work around it. Fix the parser + add a
+   test that reproduces each real quirk.
+2. The real model: Qwen2.5-14B-Instruct in 4-bit NF4 (bitsandbytes on Windows), CUDA, peak memory, speed.
+3. Windows specifics: paths, console encoding (handled in config.py), PowerShell, long runs.
+
+Known data facts (from a derived sheet, verify on the real one): ~19.2k lines, 48 episodes (+1 vignette that
+has no video), BEH ~45%, COG ~75%, **CON ~1.4% in only 4 episodes** (one episode is 100% CON). Two of six folds
+will have no CON positives; the evaluator reports this. Speaker values include `Speaker1&2`.
+
+## 3. Setup (adapt as needed, then report what you changed)
+
+```powershell
+git clone <repo url> D:\llm\LT_Training ; cd D:\llm\LT_Training
+py -3.12 -m venv .venv                     # 3.11 also fine; NOT 3.13+ (torch/bitsandbytes wheels)
+.venv\Scripts\Activate.ps1                 # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+python -m pip install --upgrade pip
+pip install torch --index-url https://download.pytorch.org/whl/cu124   # CUDA build FIRST
+pip install -r requirements.txt
+python -c "import torch, bitsandbytes, transformers; print(torch.cuda.get_device_name(0), transformers.__version__)"
+nvidia-smi                                  # report GPU model, total VRAM and what other jobs are using
+```
+
+Create `local.env` in the repo root (gitignored; read by `config.py`):
+
+```
+LT_EXCEL=D:\kviiisc_mp4data_48epi\kviisc_48epi_compress\transcription.xlsx
+LT_VIDEO_DIR=D:\kviiisc_mp4data_48epi\kviisc_48epi_compress
+HF_HOME=D:\hf_cache
+```
+
+Pre-download models (~30 GB) so runs don't stall: `huggingface-cli download Qwen/Qwen2.5-14B-Instruct` and
+`huggingface-cli download BAAI/bge-base-en-v1.5`. Check free disk space first. Disable Windows sleep during long runs
+(`powercfg /change standby-timeout-ac 0`) and tell the user you did.
+
+`transformers` is pinned `<5.40` (prefix-cache scoring passes `past_key_values`). Tested with 5.24.1 / torch 2.11 / peft 0.22.
+Run `pytest -q` after setup; all tests must pass (the tiny-model tests run on CPU).
+
+## 4. Run order and STOP gates (stop and wait for the user at every STOP)
+
+| step | command | then |
+|---|---|---|
+| 0 | `pytest -q`, `nvidia-smi` | report |
+| 1 | inspect the real sheet; `python scripts/00_ingest.py` | writes `work/reports/ingest.md` and a template `data/episode_map.csv`, exits 2. Show the report (episode count = 48?, markers, label styles, prevalence, anomalies). Help fill `episode_name` (recording names used in `rules/*.json` `source_episode`; `;` separates aliases, e.g. `17_08_math_12a; 20220817_133239_Jkp_Math_12A`) but **STOP: the user confirms the mapping and teacher speakers.** |
+| 2 | rerun `00_ingest.py`, then `01_build_dataset.py`, `02_mine_text.py`, `03c_build_index.py`, `04_run_baselines.py` | show `folds.md`, baseline numbers |
+| 3 | `python scripts/07_smoke_test.py --allow-draft` | GPU. Must be GREEN. Show `work/reports/smoke.md`: checks, exact Qwen token counts, peak memory, prefix-cache check, runtime projection. **STOP: user approves settings (MAX_PROMPT_TOKENS, bs, --max_train / --compact_rules / 7B) and the full run.** |
+| 4 | `05_run_prompting.py --folds 0` and `06_lora_finetune.py --label <LT> --fold 0` for the 3 LTs, then `21_evaluate.py` | fold-0 results. **STOP.** |
+| 5 | all folds (`run_all.ps1 -Full`) | only with explicit approval; full 18 adapters is the brief's "ASK ME" item |
+
+Rule files are `status: draft`. Full runs refuse drafts; `--allow-draft` is for smoke tests only. The user must
+review and set `status: approved` (via `03_suggest_cues.py` -> human review -> `03b_apply_review.py`, or by hand).
+Never edit `rules/*.json` yourself.
+
+## 5. Progress, checkpoints, resume (nothing should be lost)
+
+- Prompting (05): scores are saved every 512 lines (`work/cache/prompting/...`); a fold's predictions are
+  written to `work/preds/` when the fold finishes. Rerun the same command: finished folds are skipped,
+  a half-done fold resumes from its last chunk.
+- LoRA (06): checkpoint (adapter + optimizer + scheduler + data position) every 25 steps, every 10 minutes,
+  and on Ctrl+C / crash (`work/adapters/<LT>_f<k>_lora_rules/ckpt/`). Rerun the same command to resume.
+  Best adapter (by validation loss, only when the validation episode has positives) in `best/`, last in `final/`.
+  Test-fold scoring is chunked and resumable too. A fully finished fold is skipped.
+- Live view: `python scripts/status.py --watch 60`; per-run logs in `work/logs/*.log`
+  (`Get-Content work\logs\lora_cognitivism_f0.log -Wait -Tail 30`); per-run JSON in `work/logs/progress/`
+  (step/total, epoch, loss, ETA). GPU: `nvidia-smi -l 10`.
+- Run long jobs in their own terminal (or `Start-Process`), never inside a command with a short timeout.
+
+## 6. Things to check carefully on the real system
+
+- `smoke.md` "prefix cache matches plain scoring" must PASS (max |dp| < 0.02, split_mismatch 0). If it fails,
+  run with `--no_prefix_cache` and report.
+- Peak GPU memory vs the other jobs on the card; every heavy script takes `--max-gpu-mem` (default 20GiB, a hard cap).
+- If LoRA OOMs at bs 1: lower `MAX_PROMPT_TOKENS`, use `--compact_rules`, or propose Qwen2.5-7B (ask first).
+- Token budgets (`config.py`): 2048 (LoRA) / 3072 (prompting) were raised from the brief's 1536 because the
+  rules alone are ~1.6k tokens (estimate). The smoke test prints exact counts and how many prompts were trimmed;
+  report this and let the user decide.
+- The "annotation row" rule (no timestamp + no speaker) may misfire on the real sheet; `ingest.md` lists those rows.
+
+## 7. Working rules (from the user)
+
+One milestone at a time; at the end of each: run all tests, show real outputs (not descriptions), list open
+issues, update `CLAUDE.md`, commit, stop. Never launch a full GPU run without approval; smoke test + projection
+first. No invented numbers in reports. If the brief looks wrong given the real data, say so.
+
+## 8. Open questions already raised with the user (unanswered)
+
+- Is the vignette (49th "episode" in the derived sheet) excluded from the 48?
+- How to handle CON's rarity (folds without positives; validation episodes without positives).
+- `rules/*.json` `open_questions_for_reviewer` (day-to-day examples, exam tips, student at the board, MK vs BEH).

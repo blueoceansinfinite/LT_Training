@@ -132,3 +132,44 @@ def test_smoke_test_runs(pipeline, tiny):
                       "prefix cache matches plain scoring", "LoRA smoke run completes",
                       "zeroshot_rules cognitivism prompts within budget", "rag_rules behaviourism prompts within budget"):
         assert f"| {must_pass} | PASS" in rep, must_pass
+
+
+def test_chunked_score_resumes(tiny, tmp_path):
+    from lt.prompting import chunked_score
+    tok, model, ids = load_llm(str(tiny), device="cpu", quant="none")
+    r = load_rules("cognitivism", allow_draft=True)
+    pb = PromptBuilder(r, renderer(tok), counter(tok), 20000)
+    built = [pb.build(_row(i, "Teaching")) for i in range(10)]
+    prompts, pcs = [p for p, _ in built], [i["prefix_chars"] for _, i in built]
+    lids = np.arange(10)
+    logs = []
+    a1, _ = chunked_score(model, tok, prompts, ids, 20000, 2, lids, pcs, tmp_path, chunk=4, log=logs.append)
+    parts = sorted(tmp_path.glob("part_*.npy"))
+    assert len(parts) == 3
+    parts[1].unlink()                                          # simulate a crash during chunk 2
+    logs.clear()
+    a2, _ = chunked_score(model, tok, prompts, ids, 20000, 2, lids, pcs, tmp_path, chunk=4, log=logs.append)
+    np.testing.assert_allclose(a1, a2, atol=1e-6)
+    assert sum("loaded from checkpoint" in x for x in logs) == 2
+    a3, _ = chunked_score(model, tok, prompts[::-1], ids, 20000, 2, lids[::-1], pcs[::-1], tmp_path, chunk=4, log=logs.append)
+    np.testing.assert_allclose(a3, a1[::-1], atol=1e-6)        # different lines -> stale cache is not reused
+
+
+def test_status_script(pipeline):
+    tmp, env = pipeline
+    r = run("status.py", env)
+    assert "LT study status" in r.stdout and "dataset" in r.stdout
+
+
+def test_lora_crash_saves_checkpoint_and_resumes(pipeline, tiny):
+    tmp, env = pipeline
+    args = ["--label", "behaviourism", "--fold", "1", "--limit_train", "30", "--bs", "2", "--accum", "2",
+            "--val_limit", "6", "--ckpt_every", "1000", "--ckpt_minutes", "1000", "--no_score", "--model", str(tiny), *GPU]
+    r = run("06_lora_finetune.py", dict(env, LT_TEST_CRASH_AFTER="3"), *args, ok=(1,))
+    assert "checkpoint at step 3 saved" in r.stdout
+    r = run("06_lora_finetune.py", env, *args)
+    assert "resumed from checkpoint at step 3" in r.stdout
+    cfg = json.loads((tmp / "work" / "adapters" / "behaviourism_f1_lora_rules" / "config.json").read_text())
+    assert cfg["steps"] == 8                                   # ceil(15 micro / 2)
+    prog = json.loads((tmp / "work" / "logs" / "progress" / "lora__behaviourism__f1__lora_rules.json").read_text())
+    assert prog["stage"] == "done"

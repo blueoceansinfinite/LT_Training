@@ -1,6 +1,7 @@
 # LT detection — project memory
 
 Full spec: **CLAUDE_CODE_BRIEF.md** (it wins over anything else, including this file).
+On the GPU machine start with **HANDOFF.md** (setup, run order, STOP gates, resume/monitoring).
 
 ## Summary
 We detect three learning theories (behaviourism, cognitivism, constructivism) in 48
@@ -49,6 +50,7 @@ update this file, commit, stop.
 pytest -q                      # all tests (~80 s; tiny-model GPU-path tests skip without torch)
 pytest -q tests/test_ingest.py # ingest parsers only
 python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
+python scripts/status.py --watch 60   # progress of every stage; all GPU jobs resume when rerun
 ```
 
 ## Machines

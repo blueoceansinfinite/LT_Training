@@ -14,6 +14,7 @@ optional subsampling (--max_train); prefix-KV-cached scoring.
 import argparse
 import json
 import math
+import os
 import time
 from pathlib import Path
 
@@ -42,7 +43,8 @@ ap.add_argument("--compact_rules", action="store_true", help="always drop method
 ap.add_argument("--val_limit", type=int, default=200, help="validation lines (fixed subset of the held-out episode)")
 ap.add_argument("--val_episode", type=int, default=None, help="override the automatic validation episode")
 ap.add_argument("--n_evals", type=int, default=8, help="validation passes per run")
-ap.add_argument("--ckpt_every", type=int, default=50, help="optimizer steps between resume checkpoints")
+ap.add_argument("--ckpt_every", type=int, default=25, help="optimizer steps between resume checkpoints")
+ap.add_argument("--ckpt_minutes", type=float, default=10, help="also checkpoint at least this often (wall clock)")
 ap.add_argument("--stop_after_steps", type=int, default=0, help="testing: stop early (leaves a checkpoint)")
 ap.add_argument("--log_micro", action="store_true", help="log every micro-batch loss (smoke test)")
 ap.add_argument("--score_bs", type=int, default=8, help="batch size for scoring the test fold")
@@ -70,7 +72,9 @@ import torch.nn.functional as F  # noqa: E402
 from peft import LoraConfig, get_peft_model, get_peft_model_state_dict, set_peft_model_state_dict  # noqa: E402
 from transformers import get_cosine_schedule_with_warmup  # noqa: E402
 
-from lt.llm import counter, encode, load_llm, peak_mem_gib, renderer, score  # noqa: E402
+from lt import progress  # noqa: E402
+from lt.llm import counter, encode, load_llm, peak_mem_gib, renderer  # noqa: E402
+from lt.prompting import chunked_score  # noqa: E402
 
 torch.manual_seed(C.SEED)
 rules = load_rules(a.label, allow_draft=a.allow_draft)
@@ -145,11 +149,15 @@ def val_loss():
     return tot / max(len(va_prompts), 1)
 
 
+RUN = f"lora__{a.label}__f{a.fold}__{tag}"
+
+
 def save_ckpt(state):
     ck.mkdir(parents=True, exist_ok=True)
     torch.save(dict(adapter=get_peft_model_state_dict(model), opt=opt.state_dict(), sched=sched.state_dict(),
                     state=state, n_total=n_total, n_train=len(tr)), ck / "ckpt.pt.tmp")
     (ck / "ckpt.pt.tmp").replace(ck / "ckpt.pt")              # atomic: a crash never leaves a broken checkpoint
+    log.info(f"checkpoint saved at step {state['step']}/{n_total}")
 
 
 adir.mkdir(parents=True, exist_ok=True)
@@ -167,51 +175,76 @@ if (ck / "ckpt.pt").exists() and not a.force:
 hist = state["hist"]
 model.train()
 t0 = time.time()
+last_ckpt = time.time()
 steps_this_run = 0
 stopped = False
-for epoch in range(state["epoch"], a.epochs):
-    micro = length_grouped_batches(tr_len, a.bs, C.SEED + epoch)
-    groups = accumulation_groups(len(micro), a.accum)
-    starts = np.r_[0, np.cumsum(groups)[:-1]] if groups else []
-    for g in range(state["group"] if epoch == state["epoch"] else 0, len(groups)):
-        gsize, pos = groups[g], int(starts[g])
-        group_loss = 0.0
-        for idx in micro[pos:pos + gsize]:
-            lg = logits01([tr_prompts[j] for j in idx])
-            loss = F.cross_entropy(lg, ytr[idx], weight=w)
-            (loss / gsize).backward()
-            group_loss += loss.item() / gsize
-            if a.log_micro:
-                hist["micro"].append(loss.item())
-                log.info(f"  micro {len(hist['micro'])} loss {loss.item():.4f}")
-        torch.nn.utils.clip_grad_norm_(params, 1.0)
-        opt.step()
-        sched.step()
-        opt.zero_grad(set_to_none=True)
-        state["step"] += 1
-        steps_this_run += 1
-        step = state["step"]
-        hist["step"].append(step)
-        hist["train_loss"].append(group_loss)
-        if step % ev_every == 0 or step == n_total:
-            vl = val_loss()
-            hist["val_loss"].append((step, vl))
-            if select_best and vl < state["best"]:
-                state["best"] = vl
-                model.save_pretrained(adir / "best")
-            log.info(f"epoch {epoch} step {step}/{n_total} train {group_loss:.4f} val {vl:.4f} (best {state['best']:.4f}) "
-                     f"{(time.time() - t0) / steps_this_run:.1f}s/step peak {peak_mem_gib()} GiB")
-        elif step % 5 == 0:
-            log.info(f"epoch {epoch} step {step}/{n_total} train {group_loss:.4f} {(time.time() - t0) / steps_this_run:.1f}s/step")
-        state.update(epoch=epoch, group=g + 1)
-        if step % a.ckpt_every == 0 or (a.stop_after_steps and steps_this_run >= a.stop_after_steps):
+
+
+def train():
+    global steps_this_run, stopped, last_ckpt
+    for epoch in range(state["epoch"], a.epochs):
+        micro = length_grouped_batches(tr_len, a.bs, C.SEED + epoch)
+        groups = accumulation_groups(len(micro), a.accum)
+        starts = np.r_[0, np.cumsum(groups)[:-1]] if groups else []
+        for g in range(state["group"] if epoch == state["epoch"] else 0, len(groups)):
+            gsize, pos = groups[g], int(starts[g])
+            group_loss = 0.0
+            for idx in micro[pos:pos + gsize]:
+                lg = logits01([tr_prompts[j] for j in idx])
+                loss = F.cross_entropy(lg, ytr[idx], weight=w)
+                (loss / gsize).backward()
+                group_loss += loss.item() / gsize
+                if a.log_micro:
+                    hist["micro"].append(loss.item())
+                    log.info(f"  micro {len(hist['micro'])} loss {loss.item():.4f}")
+            torch.nn.utils.clip_grad_norm_(params, 1.0)
+            opt.step()
+            sched.step()
+            opt.zero_grad(set_to_none=True)
+            state["step"] += 1
+            steps_this_run += 1
+            step = state["step"]
+            hist["step"].append(step)
+            hist["train_loss"].append(group_loss)
+            sps = (time.time() - t0) / steps_this_run
+            eta = progress.fmt_eta(sps * (n_total - step))
+            vl = None
+            if step % ev_every == 0 or step == n_total:
+                vl = val_loss()
+                hist["val_loss"].append((step, vl))
+                if select_best and vl < state["best"]:
+                    state["best"] = vl
+                    model.save_pretrained(adir / "best")
+                log.info(f"epoch {epoch + 1}/{a.epochs} step {step}/{n_total} train {group_loss:.4f} val {vl:.4f} "
+                         f"(best {state['best']:.4f}) {sps:.1f}s/step ETA {eta} peak {peak_mem_gib()} GiB")
+            else:
+                log.info(f"epoch {epoch + 1}/{a.epochs} step {step}/{n_total} train {group_loss:.4f} {sps:.1f}s/step ETA {eta}")
+            state.update(epoch=epoch, group=g + 1)
+            progress.write(RUN, stage="train", label=a.label, fold=a.fold, epoch=epoch + 1, epochs=a.epochs, step=step,
+                           total=n_total, sec_per_step=sps, eta=eta, train_loss=group_loss,
+                           val_loss=hist["val_loss"][-1][1] if hist["val_loss"] else None, peak_gpu_gib=peak_mem_gib())
+            if step % a.ckpt_every == 0 or time.time() - last_ckpt > a.ckpt_minutes * 60 \
+                    or (a.stop_after_steps and steps_this_run >= a.stop_after_steps):
+                save_ckpt(state)
+                last_ckpt = time.time()
+            if a.stop_after_steps and steps_this_run >= a.stop_after_steps:
+                stopped = True
+                return
+            if os.environ.get("LT_TEST_CRASH_AFTER") and steps_this_run == int(os.environ["LT_TEST_CRASH_AFTER"]):
+                raise RuntimeError("simulated crash (test hook)")
+        state.update(epoch=epoch + 1, group=0)
+
+
+try:
+    train()
+except BaseException:                                       # Ctrl+C, OOM, crash: keep the last finished step
+    if state["step"] > 0:
+        try:
             save_ckpt(state)
-        if a.stop_after_steps and steps_this_run >= a.stop_after_steps:
-            stopped = True
-            break
-    if stopped:
-        break
-    state.update(epoch=epoch + 1, group=0)
+            log.info(f"interrupted: checkpoint at step {state['step']} saved; rerun the same command to resume")
+        except Exception as e:  # noqa: BLE001
+            log.info(f"interrupted and could not save checkpoint: {e!r}")
+    raise
 if stopped:
     log.info(f"stopped after {steps_this_run} steps (checkpoint saved at step {state['step']})")
     raise SystemExit(0)
@@ -235,16 +268,16 @@ if not a.no_score:
     model.config.use_cache = True
     te_prompts, te_infos = prompts_for(te)
     t1 = time.time()
-    st = {}
-    p = score(model, tok, te_prompts, ids, C.MAX_PROMPT_TOKENS, a.score_bs,
-              prefix_chars=[i["prefix_chars"] for i in te_infos], stats=st)
+    p, st = chunked_score(model, tok, te_prompts, ids, C.MAX_PROMPT_TOKENS, a.score_bs, df.line_id.to_numpy()[te],
+                          prefix_chars=[i["prefix_chars"] for i in te_infos], cache_dir=adir / "score_parts",
+                          progress_name=RUN, progress_info=dict(label=a.label, fold=a.fold), log=log.info)
     preds = pd.DataFrame(dict(line_id=df.line_id.to_numpy()[te], fold=a.fold, y=y[te].astype(int), p=p))
     save_preds(out / "preds", a.label, tag, preds,
                meta=dict(**rule_meta(rules), model=a.model, folds={a.fold: dict(cfg, adapter_used=use.name,
                                                                                   score_sec=time.time() - t1, **st)}))
     (adir / "done.json").write_text(json.dumps(dict(scored=len(te), adapter=use.name, time=time.time())))
-if ck.exists():
-    for f in ck.glob("*"):
-        f.unlink()
-    ck.rmdir()
+import shutil  # noqa: E402
+for d in (ck, adir / "score_parts"):
+    shutil.rmtree(d, ignore_errors=True)
+progress.write(RUN, stage="done", label=a.label, fold=a.fold, step=state["step"], total=n_total)
 log.info(f"done: {adir}")

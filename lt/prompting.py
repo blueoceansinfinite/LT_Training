@@ -11,6 +11,56 @@ from lt.prompts import Example, PromptBuilder, mined_text, select_fewshot
 from lt.retrieval import retrieve
 
 CONFIGS = ("zeroshot_rules", "fewshot_rules", "rag_rules")
+import os  # noqa: E402
+
+CHUNK = int(os.environ.get("LT_SCORE_CHUNK", 512))   # lines per saved scoring chunk (a crash loses at most one chunk)
+
+
+def chunked_score(model, tok, prompts, ids, max_tokens, bs, line_ids, prefix_chars=None, cache_dir=None,
+                  chunk=CHUNK, progress_name=None, progress_info=None, log=print):
+    """score() in chunks; each finished chunk is saved to cache_dir, so a restarted run resumes mid-fold.
+    The cache is keyed by the exact line ids (manifest); a mismatch clears it."""
+    import hashlib
+    import json
+
+    from lt import progress
+    from lt.llm import score
+    n = len(prompts)
+    out = np.zeros(n)
+    stats = Counter()
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        key = hashlib.sha256(np.asarray(line_ids, dtype=np.int64).tobytes()).hexdigest()[:16]
+        man = cache_dir / "manifest.json"
+        if man.exists() and json.loads(man.read_text()).get("lines") != key:
+            for f in cache_dir.glob("part_*.npy"):
+                f.unlink()
+        man.write_text(json.dumps(dict(lines=key, n=n, chunk=chunk)))
+    t0 = time.time()
+    scored_now = 0
+    for c0 in range(0, n, chunk):
+        c1 = min(n, c0 + chunk)
+        f = cache_dir / f"part_{c0:06d}_{c1:06d}.npy" if cache_dir is not None else None
+        if f is not None and f.exists():
+            out[c0:c1] = np.load(f)
+            log(f"  chunk {c0}-{c1} loaded from checkpoint")
+            continue
+        st = {}
+        out[c0:c1] = score(model, tok, prompts[c0:c1], ids, max_tokens, bs, log_every=0,
+                           prefix_chars=prefix_chars[c0:c1] if prefix_chars is not None else None, stats=st)
+        stats.update({k: v for k, v in st.items() if isinstance(v, (int, float))})
+        if f is not None:
+            with open(f.with_suffix(".tmp"), "wb") as fh:
+                np.save(fh, out[c0:c1])
+            f.with_suffix(".tmp").replace(f)
+        scored_now += c1 - c0
+        rate = (time.time() - t0) / scored_now
+        eta = rate * (n - c1)
+        log(f"  scored {c1}/{n} lines  {rate:.3f}s/line  ETA {progress.fmt_eta(eta)}")
+        if progress_name:
+            progress.write(progress_name, stage="score", done=c1, total=n, sec_per_line=rate, eta=progress.fmt_eta(eta),
+                           **(progress_info or {}))
+    return out, dict(stats)
 
 
 def mined_for_fold(work, label, fold, n):
@@ -54,19 +104,20 @@ def trim_summary(infos):
 
 
 def run_fold(df, label, config, fold, rules, tok, model, ids, render, count, max_tokens, name2ep, E=None,
-             k=4, mined=None, bs=4, limit=0, seed=0, min_per_class=2, prefix_cache=True, max_per_episode=None):
+             k=4, mined=None, bs=4, limit=0, seed=0, min_per_class=2, prefix_cache=True, max_per_episode=None,
+             cache_dir=None, progress_name=None, log=print):
     tr, te = train_test_idx(df, fold, label)
     if limit:
         te = np.sort(np.random.default_rng(seed + fold).choice(te, min(limit, len(te)), replace=False))
-    from lt.llm import score
     builder = PromptBuilder(rules, render, count, max_tokens, min_per_class=min_per_class)
     t0 = time.time()
     prompts, infos, extra = build_fold_prompts(df, label, config, rules, builder, te, tr, name2ep, E, k, mined,
                                                max_per_episode)
     t1 = time.time()
-    st = {}
-    p = score(model, tok, prompts, ids, max_tokens, bs,
-              prefix_chars=[i["prefix_chars"] for i in infos] if prefix_cache else None, stats=st)
+    p, st = chunked_score(model, tok, prompts, ids, max_tokens, bs, df.line_id.to_numpy()[te],
+                          prefix_chars=[i["prefix_chars"] for i in infos] if prefix_cache else None,
+                          cache_dir=cache_dir, progress_name=progress_name,
+                          progress_info=dict(label=label, config=config, fold=fold), log=log)
     t2 = time.time()
     y = df[label].to_numpy()[te].astype(int)
     preds = pd.DataFrame(dict(line_id=df.line_id.to_numpy()[te], fold=fold, y=y, p=p))

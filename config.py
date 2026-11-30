@@ -10,6 +10,25 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 
+# Machine-specific paths live in ROOT/local.env (gitignored), one KEY=VALUE per line, e.g.
+#   LT_EXCEL=D:\kviiisc_mp4data_48epi\kviisc_48epi_compress\transcription.xlsx
+# Real environment variables win over local.env.
+_le = ROOT / "local.env"
+if _le.exists():
+    for _line in _le.read_text(encoding="utf-8").splitlines():
+        _line = _line.strip()
+        if _line and not _line.startswith("#") and "=" in _line:
+            _k, _v = _line.split("=", 1)
+            os.environ.setdefault(_k.strip(), _v.strip().strip('"'))
+
+# Windows consoles default to cp1252: never crash on a non-ASCII title or transcript line.
+import sys as _sys  # noqa: E402
+for _s in (_sys.stdout, _sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 
 def _p(env, default):
     return Path(os.environ.get(env, default))
