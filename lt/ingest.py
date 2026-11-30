@@ -45,11 +45,9 @@ def parse_timestamp(v):
     if isinstance(v, bool):
         return None, "bad"
     if isinstance(v, dt.datetime):
-        # Excel stores a bare time as a datetime on 1899-12-30/31 or 1900-01-0x
+        # Excel durations: day 0 = 1899-12-30 (openpyxl epoch), so 1899-12-31 00:10 = 24:10:00
         if v.year in (1899, 1900):
-            base = dt.datetime(1899, 12, 30)
-            return (v - base).total_seconds() if v.year == 1900 else (
-                v.hour * 3600 + v.minute * 60 + v.second + v.microsecond / 1e6), "datetime"
+            return (v - dt.datetime(1899, 12, 30)).total_seconds(), "datetime"
         return v.hour * 3600 + v.minute * 60 + v.second + v.microsecond / 1e6, "datetime"
     if isinstance(v, dt.time):
         return v.hour * 3600 + v.minute * 60 + v.second + v.microsecond / 1e6, "time"
@@ -363,7 +361,6 @@ def parse_rows(rows, cfg=None):
 
     L = find_layout(rows)
     gi, si, ti, tsi = (L.core.get(k) for k in ("global", "speaker", "transcript", "time"))
-    first = (L.sub_row if L.sub_row is not None else L.header_row) + 1
     D = dict(layout=dict(header_row_excel=L.header_row + 1,
                          sub_header_row_excel=None if L.sub_row is None else L.sub_row + 1,
                          core={k: col_letter(v) for k, v in L.core.items()},
@@ -376,15 +373,19 @@ def parse_rows(rows, cfg=None):
              label_values=defaultdict(lambda: defaultdict(Counter)), text_label_values=[])
 
     # ---- pass 1: classify rows, detect markers and resets ----
-    recs = []          # (excel_row, kind, payload)
+    recs = []          # (excel_row, kind, payload, (sec, kind))
     prev_ts = None
-    for i in range(first, len(rows)):
+    D["pre_header_rows"] = []
+    for i in range(len(rows)):
+        if i in (L.header_row, L.sub_row):
+            continue
         r = rows[i]
         cells = {k: _cell(r, j) for k, j in L.core.items()}
         ltcells = {lab: _cell(r, j) for lab, j in L.lt.items()}
         excel_row = i + 1
+        pre_header = i < L.header_row          # e.g. 'Episode 1- ...' typed above the header row
         if all(_blank(c) for c in r):
-            D["empty_rows"] += 1
+            D["empty_rows"] += int(not pre_header)
             continue
         normed = {_norm(c) for c in r if not _blank(c)}
         if (_norm(cells.get("transcript")).startswith("transcript") and _norm(cells.get("speaker")).startswith("speaker")) \
@@ -414,16 +415,22 @@ def parse_rows(rows, cfg=None):
                 mk = None
         if mk:
             num, title, method, key = mk
+            if not title:                      # '3' in column A, title in another cell of the row
+                title = next((str(cells[k]).strip() for k in ("transcript", "global", "speaker")
+                              if k != key and isinstance(cells.get(k), str) and cells[k].strip()), "")
             D["markers"].append(dict(row=excel_row, episode=num, title=title, method=method,
                                      column=col_letter(L.core[key])))
-            recs.append((excel_row, "marker", num, title))
+            recs.append((excel_row, "marker", num, title, None))
+            continue
+        if pre_header:
+            D["pre_header_rows"].append(excel_row)
             continue
         sec, kind = parse_timestamp(cells.get("time"))
         if sec is not None and prev_ts is not None and prev_ts >= RPREV and sec <= RCUR:
             D["resets"].append(dict(row=excel_row, prev=prev_ts, cur=sec))
         if sec is not None:
             prev_ts = sec
-        recs.append((excel_row, "line", r, None))
+        recs.append((excel_row, "line", r, None, (sec, kind)))
 
     # ---- episode segmentation ----
     have_markers = bool(D["markers"])
@@ -433,7 +440,7 @@ def parse_rows(rows, cfg=None):
     cur, cur_title = None, ""
     if not have_markers:
         cur = 1
-    for excel_row, kind, a, b in recs:
+    for excel_row, kind, a, b, ts in recs:
         if kind == "marker":
             cur, cur_title = a, b
             continue
@@ -442,16 +449,16 @@ def parse_rows(rows, cfg=None):
         if cur is None:
             D["before_first_marker"].append(excel_row)
             continue
-        seg.append((cur, cur_title, excel_row, a))
+        seg.append((cur, cur_title, excel_row, a, ts))
 
     # cross-check markers vs resets
     marker_first_line = {}
-    for k, (excel_row, kind, a, b) in enumerate(recs):
+    for k, (excel_row, kind, a, b, _) in enumerate(recs):
         if kind == "marker":
-            for excel_row2, kind2, r2, _ in recs[k + 1:]:
+            for excel_row2, kind2, _r2, _b2, ts2 in recs[k + 1:]:
                 if kind2 == "marker":
                     break
-                if parse_timestamp(_cell(r2, tsi))[0] is not None:
+                if ts2[0] is not None:
                     marker_first_line[a] = excel_row2
                     break
     first_lines = set(marker_first_line.values())
@@ -468,15 +475,15 @@ def parse_rows(rows, cfg=None):
     out = []
     by_ep = defaultdict(list)
     titles = {}
-    for ep, title, excel_row, r in seg:
-        by_ep[ep].append((excel_row, r))
+    for ep, title, excel_row, r, ts in seg:
+        by_ep[ep].append((excel_row, r, ts))
         titles.setdefault(ep, title)
     for ep, items in by_ep.items():
         section = speaker = None
         last_start = None
         last_parsed = None
         ep_rows = []
-        for excel_row, r in items:
+        for excel_row, r, (sec, kind) in items:
             g_raw = _cell(r, gi)
             s_raw_cell = _cell(r, si)
             t_raw = _cell(r, ti)
@@ -484,7 +491,6 @@ def parse_rows(rows, cfg=None):
             spk_raw, text, glued = split_glued_speaker(s_raw_cell, t_raw)
             if glued:
                 D["glued"].append(excel_row)
-            sec, kind = parse_timestamp(ts_raw)
             D["ts_kinds"][ep][kind] += 1
             if kind == "bad":
                 D["bad_timestamps"].append(dict(row=excel_row, episode=ep, value=str(ts_raw)))

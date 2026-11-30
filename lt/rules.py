@@ -12,12 +12,11 @@ class DraftRulesError(RuntimeError):
 
 
 def rule_path(label, rules_dir=None):
-    """rules/<label>.json; falls back to the repo root (where the drafts were delivered)."""
-    for d in [Path(rules_dir)] if rules_dir else [ROOT / "rules", ROOT]:
-        p = d / f"{label}.json"
-        if p.exists():
-            return p
-    raise FileNotFoundError(f"{label}.json not found in rules/ or repo root")
+    """rules/<label>.json (human-owned)."""
+    p = Path(rules_dir or ROOT / "rules") / f"{label}.json"
+    if not p.exists():
+        raise FileNotFoundError(p)
+    return p
 
 
 def schema_path(rules_dir=None):

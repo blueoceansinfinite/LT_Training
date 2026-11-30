@@ -1,6 +1,5 @@
 import datetime as dt
 
-import numpy as np
 import pandas as pd
 import pytest
 
@@ -298,3 +297,26 @@ def test_read_rows_xlsx(sheet_rows, tmp_path):
     assert sheet == "Coding" and sheets == ["Other", "Coding"]
     df, D = I.parse_rows(rows)
     assert sorted(df.episode_id.unique()) == [1, 2]
+
+
+def test_excel_duration_over_24h():
+    assert I.parse_timestamp(dt.datetime(1899, 12, 31, 0, 10, 0))[0] == pytest.approx(86400 + 600)
+
+
+def test_marker_above_header_row():
+    rows = [marker("Episode 1- First lesson"), tuple(H1), tuple(H2),
+            line("Teaching", "Speaker1", "a", "0:00:05", beh=1), line(None, None, "b", "0:20:00"),
+            marker("Episode 2- Second"), line("Teaching", "Speaker1", "c", "0:00:03")]
+    df, D = I.parse_rows(rows)
+    assert [m["episode"] for m in D["markers"]] == [1, 2]
+    assert df.groupby("episode_id").size().to_dict() == {1: 2, 2: 1}
+    assert D["before_first_marker"] == []
+
+
+def test_number_marker_takes_title_from_other_cell():
+    r = [None] * 21
+    r[0], r[2] = 3, "Increasing and Decreasing function"
+    rows = [tuple(H1), tuple(H2), marker("Episode 2"), line("Teaching", "Speaker1", "a", "0:30:00"),
+            tuple(r), line("Teaching", "Speaker1", "b", "0:00:04")]
+    _, D = I.parse_rows(rows)
+    assert D["markers"][1]["title"] == "Increasing and Decreasing function"

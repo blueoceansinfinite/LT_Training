@@ -46,7 +46,7 @@ update this file, commit, stop.
 
 ## Commands
 ```
-pytest -q                      # all tests
+pytest -q                      # all tests (~80 s; tiny-model GPU-path tests skip without torch)
 pytest -q tests/test_ingest.py # ingest parsers only
 python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
 ```
@@ -61,6 +61,7 @@ python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
 ## Layout notes
 - Package code in `lt/`, thin CLIs in `scripts/` (numbered), tests in `tests/`, caches in `work/` (gitignored).
 - `Draft Code/` holds the original pre-brief scripts (reference only; superseded).
-- Rule JSONs still at repo root (move to `rules/` not yet approved); `lt/rules.rule_path` falls back to root.
+- Rule JSONs live in `rules/` (moved byte-identical). `pytest` includes tiny-Qwen2 CPU tests of the GPU paths.
+- transformers pinned <5.40 (prefix-cache scoring passes `past_key_values`); tested with 5.24.1, torch 2.11, peft 0.22.
 - MAX_PROMPT_TOKENS raised from brief's 1536 (rules alone ~1.6k tokens): 2048 LoRA / 3072 inference — confirm in smoke test.
 - Folds: greedy, CON episodes spread first (`lt/folds.py`), not StratifiedGroupKFold.

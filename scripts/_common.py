@@ -42,5 +42,7 @@ def add_gpu_args(ap, bs_default):
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--max-gpu-mem", dest="max_gpu_mem", default=C.MAX_GPU_MEM,
                     help="hard per-process cap on the shared GPU, e.g. 20GiB")
+    ap.add_argument("--quant", choices=["4bit", "none"], default="4bit",
+                    help="4bit NF4 on CUDA (real runs); none = full precision (CPU tests with a tiny model)")
     ap.add_argument("--allow-draft", dest="allow_draft", action="store_true",
                     help="accept rule files with status=draft (smoke tests only)")

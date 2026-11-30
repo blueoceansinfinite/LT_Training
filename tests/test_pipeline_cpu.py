@@ -100,8 +100,7 @@ def test_apply_review_only_approved_rows(tmp_path):
         cues.to_excel(w, sheet_name="cues", index=False)
         ex.to_excel(w, sheet_name="examples", index=False)
     rf = tmp_path / "constructivism.json"
-    shutil.copy(ROOT / "constructivism.json", rf) if (ROOT / "constructivism.json").exists() else \
-        shutil.copy(ROOT / "rules" / "constructivism.json", rf)
+    shutil.copy(ROOT / "rules" / "constructivism.json", rf)
     before = json.loads(rf.read_text())
     run("03b_apply_review.py", env, "--label", "constructivism", "--reviewer", "T", "--rules_file", str(rf))
     after = json.loads(rf.read_text())

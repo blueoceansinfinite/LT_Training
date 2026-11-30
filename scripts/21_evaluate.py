@@ -7,7 +7,6 @@ import argparse
 from pathlib import Path
 
 import _common  # noqa: F401
-import numpy as np
 import pandas as pd
 
 import config as C

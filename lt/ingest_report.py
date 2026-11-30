@@ -157,6 +157,13 @@ def build_report(df, D, meta, emap=None, videos=None):
                    "unknown section spellings": dict(D["unknown_sections"]) or "none",
                    "unknown speaker spellings": dict(D["unknown_speakers"]) or "none",
                    "empty target lines (no text after cleaning)": int((T.text == "").sum())}), ""]
+    A = df[df.is_annotation]
+    lab_ann = A[(A[LABELS].astype(float).fillna(0) > 0).any(axis=1)]
+    if len(A):
+        out += ["### Annotation rows (excluded from targets) - check these really are coder notes", "",
+                f"{len(A)} rows; {len(lab_ann)} of them carry a non-zero LT label (if many are real speech, the "
+                "'no timestamp + no speaker = annotation' rule is wrong for this sheet).", "",
+                md_table(A[["episode_id", "row_in_sheet", "annotation"] + LABELS].head(25)), ""]
 
     # MK analysis (allowed: analysis only)
     mk = [c for c in df.columns if c.startswith("x_") and "metacog" in c]

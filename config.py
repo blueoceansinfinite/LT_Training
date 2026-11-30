@@ -54,9 +54,10 @@ CONTEXT = 5                      # lines of context before/after the target
 # Brief says 1536, but the draft rule JSONs alone render to ~1.6k tokens (BEH zero-shot) and ~2.9k with all
 # few-shot examples (word-count estimate; smoke test prints exact Qwen counts). 1536 cannot hold COG few-shot
 # even after every allowed drop. GUESS - tune after the smoke test:
-MAX_PROMPT_TOKENS = 2048          # LoRA train/score prompts (rules + context, no examples)
-MAX_PROMPT_TOKENS_INFER = 3072    # zero-shot / few-shot / RAG scoring
+MAX_PROMPT_TOKENS = int(os.environ.get("LT_MAX_PROMPT_TOKENS", 2048))              # LoRA prompts (rules + context)
+MAX_PROMPT_TOKENS_INFER = int(os.environ.get("LT_MAX_PROMPT_TOKENS_INFER", 3072))  # zero/few-shot/RAG scoring
 K_PER_CLASS = 4                  # RAG examples per class
+RAG_MAX_PER_EPISODE = 2          # GUESS - tune: neighbours from one episode are near-duplicates of one chunk
 MIN_FEWSHOT_PER_CLASS = 2        # trimming never goes below this
 N_MINED_CUES = 15                # GUESS - tune: fold-mined cue phrases appended to the prompt (rules+mined configs)
 
@@ -80,6 +81,7 @@ LORA_ACCUM = 32                  # effective batch 32
 LORA_LR = 1e-4
 LORA_EPOCHS = 1
 LORA_MAX_POS_WEIGHT = 5.0        # mild class reweighting: w1 = min(sqrt(neg/pos), this)
+LORA_MAX_TRAIN = 0               # 0 = all training lines; e.g. 6000 = stratified subsample (rare positives kept)
 MAX_GPU_MEM = "20GiB"            # GPU is shared; leave headroom
 
 # ---------- video (later milestones) ----------

@@ -21,8 +21,10 @@ def context_lists(df, k):
     after = [None] * len(df)
     for _, g in df.groupby("episode_id", sort=False):
         idx = g.index.to_numpy()
-        items = [dict(speaker="(note)" if a else s, text=(t if not a else ""), annotation=n)
-                 for s, t, n, a in zip(g.speaker, g.text, g.annotation, g.is_annotation)]
+        teach = g.is_teacher if "is_teacher" in g else pd.Series(False, index=g.index)
+        items = [dict(speaker="(note)" if a else s, text=(t if not a else ""), annotation=n,
+                      role="" if a else ("teacher" if bool(tt) else "student"))
+                 for s, t, n, a, tt in zip(g.speaker, g.text, g.annotation, g.is_annotation, teach)]
         for p, i in enumerate(idx):
             before[i] = items[max(0, p - k):p]
             after[i] = items[p + 1:p + 1 + k]

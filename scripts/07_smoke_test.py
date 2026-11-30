@@ -34,10 +34,12 @@ ap.add_argument("--n", type=int, default=200)
 ap.add_argument("--fold", type=int, default=0)
 ap.add_argument("--limit_train", type=int, default=500)
 ap.add_argument("--lora_label", default="cognitivism", choices=C.LABELS)
+ap.add_argument("--lora_bs", type=int, default=C.LORA_BS)
+ap.add_argument("--lora_accum", type=int, default=C.LORA_ACCUM)
 ap.add_argument("--skip_lora", action="store_true")
 ap.add_argument("--skip_llm", action="store_true", help="only rules/leakage/baselines (no GPU)")
 ap.add_argument("--model", default=C.LLM)
-add_gpu_args(ap, bs_default=4)
+add_gpu_args(ap, bs_default=8)
 a = ap.parse_args()
 
 SM = C.WORK / "smoke"
@@ -111,12 +113,27 @@ for lab in C.LABELS:
 if not a.skip_llm:
     from lt.embed import load_or_build
     from lt.llm import counter, load_llm, peak_mem_gib, renderer
-    from lt.prompting import CONFIGS, mined_for_fold, run_fold
+    from lt.prompting import CONFIGS, run_fold
     E, _ = load_or_build(df, C.WORK, C.EMB)
     t0 = time.time()
-    tok, model, ids = load_llm(a.model, a.device, a.max_gpu_mem)
+    tok, model, ids = load_llm(a.model, a.device, a.max_gpu_mem, a.quant)
     print(f"model loaded in {time.time() - t0:.0f}s, peak {peak_mem_gib()} GiB")
     render, count = renderer(tok), counter(tok)
+
+    # prefix-KV-cache scoring must match plain scoring on the real model / tokenizer
+    from lt.llm import score
+    from lt.prompting import build_fold_prompts
+    from lt.prompts import PromptBuilder
+    tr, te = train_test_idx(df, k, "cognitivism")
+    pb = PromptBuilder(rules["cognitivism"], render, count, C.MAX_PROMPT_TOKENS_INFER)
+    pr, inf, _ = build_fold_prompts(df, "cognitivism", "fewshot_rules", rules["cognitivism"], pb, te[:12], tr, name2ep)
+    st = {}
+    p_plain = score(model, tok, pr, ids, C.MAX_PROMPT_TOKENS_INFER, a.bs, log_every=0)
+    p_cache = score(model, tok, pr, ids, C.MAX_PROMPT_TOKENS_INFER, a.bs, log_every=0,
+                    prefix_chars=[i["prefix_chars"] for i in inf], stats=st)
+    diff = float(np.abs(p_plain - p_cache).max())
+    check("prefix cache matches plain scoring", diff < 0.02 and st["split_mismatch"] == 0,
+          f"max |dp| {diff:.4f} (4-bit/bf16 noise expected < 0.02); {st}")
     for lab in C.LABELS:
         tr, te = train_test_idx(df, k, lab)
         n_total = sum(len(train_test_idx(df, f, lab)[1]) for f in range(C.N_FOLDS))
@@ -124,7 +141,7 @@ if not a.skip_llm:
             try:
                 preds, meta = run_fold(df, lab, cfg, k, rules[lab], tok, model, ids, render, count,
                                        C.MAX_PROMPT_TOKENS_INFER, name2ep, E, C.K_PER_CLASS, None, a.bs, a.n,
-                                       seed=C.SEED, min_per_class=C.MIN_FEWSHOT_PER_CLASS)
+                                       seed=C.SEED, min_per_class=C.MIN_FEWSHOT_PER_CLASS, max_per_episode=C.RAG_MAX_PER_EPISODE)
             except Exception as e:  # noqa: BLE001
                 check(f"{cfg} {lab} runs", False, repr(e)[:300])
                 continue
@@ -136,7 +153,9 @@ if not a.skip_llm:
                   f"tokens mean {meta['tokens_mean']:.0f} max {meta['tokens_max']}, trimmed {meta['lines_trimmed']}/{meta['n']}, drops {meta['drops']}")
             rows.append(dict(label=lab, config=cfg, n=len(p), pos=int(ys.sum()), AUC=auc, p_sd=float(p.std())))
             runtime.append(dict(config=cfg, label=lab, sec_per_line=meta["sec_per_line"], lines_all_folds=n_total,
-                                projected_hours=meta["sec_per_line"] * n_total / 3600, peak_gpu_gib=peak_mem_gib()))
+                                projected_hours=meta["sec_per_line"] * n_total / 3600, peak_gpu_gib=peak_mem_gib(),
+                                prefix_tokens=meta.get("prefix_tokens", 0) // max(meta.get("prefix_groups", 1), 1),
+                                suffix_tokens_mean=meta.get("suffix_tokens", 0) / max(meta.get("prefix_lines", 1), 1)))
     del model
     import gc
 
@@ -148,7 +167,8 @@ if not a.skip_llm:
 if not a.skip_lora and not a.skip_llm:
     cmd = [sys.executable, str(Path(__file__).parent / "06_lora_finetune.py"), "--label", a.lora_label, "--fold", str(k),
            "--limit_train", str(a.limit_train), "--log_micro", "--no_score", "--force", "--out_dir", str(SM),
-           "--device", a.device, "--max-gpu-mem", a.max_gpu_mem, "--model", a.model, "--eval_every", "8"]
+           "--device", a.device, "--max-gpu-mem", a.max_gpu_mem, "--model", a.model, "--n_evals", "2",
+           "--bs", str(a.lora_bs), "--accum", str(a.lora_accum), "--quant", a.quant]
     if a.allow_draft:
         cmd.append("--allow-draft")
     print(" ".join(cmd), flush=True)
@@ -164,10 +184,14 @@ if not a.skip_lora and not a.skip_llm:
               f"over {len(mic)} micro-batches / {cfg['steps']} steps; peak {cfg['peak_gpu_gib']} GiB")
         for lab in C.LABELS:
             n_tr = int(sum(len(train_test_idx(df, f, lab)[0]) for f in range(C.N_FOLDS)) / C.N_FOLDS)
-            steps = total_steps(n_tr, cfg["bs"], cfg["accum"], C.LORA_EPOCHS)
-            runtime.append(dict(config="lora_rules (train, per fold)", label=lab, sec_per_line=cfg["sec_per_step"] / (cfg["bs"] * cfg["accum"]),
-                                lines_all_folds=n_tr * C.N_FOLDS,
-                                projected_hours=cfg["sec_per_step"] * steps * C.N_FOLDS / 3600, peak_gpu_gib=cfg["peak_gpu_gib"]))
+            for cap in (0, 6000, 3000):
+                n_use = min(n_tr, cap) if cap else n_tr
+                steps = total_steps(n_use, cfg["bs"], cfg["accum"], C.LORA_EPOCHS)
+                runtime.append(dict(config=f"lora_rules train, 6 folds{f', --max_train {cap}' if cap else ''}", label=lab,
+                                    sec_per_line=cfg["sec_per_step"] / (cfg["bs"] * cfg["accum"]),
+                                    lines_all_folds=n_use * C.N_FOLDS,
+                                    projected_hours=cfg["sec_per_step"] * steps * C.N_FOLDS / 3600,
+                                    peak_gpu_gib=cfg["peak_gpu_gib"]))
 
 # ---- report ----
 ok = all(c["result"] == "PASS" for c in checks)
@@ -180,7 +204,9 @@ if runtime:
     rep += ["## Runtime projection (full runs, all 6 folds)", "",
             "LoRA projection = sec/step measured at --limit_train x steps for a full fold x 6 folds, per LT "
             "(test-fold scoring not included; use the zeroshot_rules rate as a lower bound).", "",
-            md_table(rt, nd=3), "", f"Total projected hours: {rt.projected_hours.sum():.1f}", ""]
+            md_table(rt, nd=3), "",
+            f"Total projected hours (prompting configs + full-data LoRA): "
+            f"{rt[~rt.config.str.contains('max_train')].projected_hours.sum():.1f}", ""]
 (C.REPORTS).mkdir(parents=True, exist_ok=True)
 (C.REPORTS / "smoke.md").write_text("\n".join(rep), encoding="utf-8")
 print(f"\nsmoke test {'GREEN' if ok else 'RED'} -> {C.REPORTS / 'smoke.md'}")

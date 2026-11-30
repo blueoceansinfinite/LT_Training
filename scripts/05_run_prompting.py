@@ -27,7 +27,8 @@ ap.add_argument("--limit", type=int, default=0)
 ap.add_argument("--model", default=C.LLM)
 ap.add_argument("--out_dir", default=str(C.PREDS))
 ap.add_argument("--force", action="store_true", help="re-score folds that are already done")
-add_gpu_args(ap, bs_default=4)
+ap.add_argument("--no_prefix_cache", action="store_true", help="score every prompt in full (debug)")
+add_gpu_args(ap, bs_default=8)     # suffix-only batches (prefix KV cache) are short
 a = ap.parse_args()
 log = get_logger("prompting")
 out = Path(a.out_dir)
@@ -44,7 +45,7 @@ if "rag_rules" in a.config:
     from lt.embed import load_or_build
     E, _ = load_or_build(df, C.WORK, C.EMB)
 
-tok, model, ids = load_llm(a.model, a.device, a.max_gpu_mem)
+tok, model, ids = load_llm(a.model, a.device, a.max_gpu_mem, a.quant)
 render, count = renderer(tok), counter(tok)
 
 for cfg in a.config:
@@ -59,7 +60,7 @@ for cfg in a.config:
             mined = mined_for_fold(C.WORK, lab, f, C.N_MINED_CUES) if a.mined else None
             preds, meta = run_fold(df, lab, cfg, f, rules[lab], tok, model, ids, render, count,
                                    C.MAX_PROMPT_TOKENS_INFER, name2ep, E, C.K_PER_CLASS, mined, a.bs, a.limit,
-                                   min_per_class=C.MIN_FEWSHOT_PER_CLASS)
+                                   min_per_class=C.MIN_FEWSHOT_PER_CLASS, max_per_episode=C.RAG_MAX_PER_EPISODE, prefix_cache=not a.no_prefix_cache)
             meta["peak_gpu_gib"] = peak_mem_gib()
             save_preds(out, lab, name, preds, meta=dict(**rule_meta(rules[lab]), model=a.model,
                                                         max_prompt_tokens=C.MAX_PROMPT_TOKENS_INFER, folds={f: meta}))

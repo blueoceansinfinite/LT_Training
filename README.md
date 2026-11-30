@@ -34,8 +34,7 @@ $env:LT_VIDEO_DIR="D:\kviiisc_mp4data_48epi\kviisc_48epi_compress"
 is generated as a template by `00_ingest.py` the first time; fill in `episode_name` with the recording names
 used in the rule JSONs (separate aliases with `;`, e.g. `17_08_math_12a; 20220817_133239_Jkp_Math_12A`).
 
-Rule files: `rules/<label>.json` (falls back to the repo root, where the drafts were delivered),
-validated against `rules/schema.json`. They are human-owned: code never edits them except
+Rule files: `rules/<label>.json`, validated against `rules/schema.json`. They are human-owned: code never edits them except
 `03b_apply_review.py`, which merges rows you approved in `rules/review/*.xlsx`.
 
 ## Run order
@@ -56,6 +55,17 @@ python scripts/05_run_prompting.py --folds 0     # zeroshot_rules, fewshot_rules
 python scripts/06_lora_finetune.py --label <LT> --fold 0
 python scripts/21_evaluate.py          # -> work/reports/results.md, error-analysis xlsx
 ```
+
+## Performance notes
+
+- Prompts put every static part (rules, mined cues, fixed few-shot block) first; the scorer encodes that shared prefix
+  once and reuses its KV cache, running only each line's suffix (guarded by a token-identity check; the smoke test
+  verifies cached == plain scores on the real model). `--no_prefix_cache` turns it off.
+- LoRA: no fp32 up-cast of embeddings/lm_head, length-grouped batches, 8 validation passes per run, mid-fold
+  checkpoints (`--ckpt_every`, resumes automatically), `--max_train N` (stratified subsample that keeps rare
+  positives) and `--compact_rules` if the smoke-test projection is too long. When the validation episode has no
+  positives (typical for constructivism) the final adapter is used instead of "best by val loss".
+- `pytest -q` also runs the GPU code paths on CPU with a tiny random Qwen2 model (needs torch + transformers + peft).
 
 `run_all.sh` runs this with fold 0 first and stops; the full 18 LoRA adapters need `FULL=1` (ask first).
 Every heavy script takes `--bs`, `--device`, `--max-gpu-mem` (hard per-process cap on the shared GPU) and

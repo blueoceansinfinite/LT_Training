@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import numpy as np
 import pandas as pd
 import pytest
@@ -154,3 +152,44 @@ def test_cue_hits():
     r = load_rules("constructivism", allow_draft=True)
     assert any(h.startswith("CON-I1") for h in cue_hits(r, "Now you have to work in a group, okay"))
     assert not any(h.endswith(":present") for h in cue_hits(r, "a presentation"))   # word boundaries
+
+
+def test_rag_per_episode_cap():
+    df = build(fake_lines(), 5, 6, 42)
+    E = np.random.default_rng(3).normal(size=(len(df), 16)).astype("float32")
+    tr, te = train_test_idx(df, 0, "cognitivism")
+    y = df.cognitivism.to_numpy().astype(int)
+    picks = retrieve(E, te[:20], tr, y[tr], 4, episodes=df.episode_id.to_numpy(), max_per_episode=1)
+    for pk in picks:
+        for c in (0, 1):
+            eps = [df.episode_id.iloc[j] for j, cc in pk if cc == c]
+            assert len(eps) == len(set(eps)) == 4
+
+
+def test_ngram_index_fold_equals_direct():
+    from lt.mining_text import NgramIndex
+    d = _mining_df()
+    idx = NgramIndex(d)
+    train_eps = sorted(d[d.fold != 2].episode_id.unique())
+    a = idx.log_odds("constructivism", train_eps, None, 2).set_index("ngram").sort_index()
+    b = log_odds(d[d.episode_id.isin(train_eps)], "constructivism", min_episodes=2).set_index("ngram").sort_index()
+    pd.testing.assert_frame_equal(a[["z", "count1", "count0", "episode_support"]], b[["z", "count1", "count0", "episode_support"]])
+
+
+def test_fast_metrics_equal_sklearn():
+    from sklearn.metrics import average_precision_score, cohen_kappa_score, f1_score, roc_auc_score
+    from lt.evaluate import _from_counts, f1_grid, fast_average_precision, fast_roc_auc, GRID
+    rng = np.random.default_rng(0)
+    for _ in range(20):
+        y = (rng.random(400) < rng.uniform(.02, .7)).astype(int)
+        if y.sum() == 0:
+            continue
+        p = np.round(rng.random(400) * .6 + y * .3, 2)               # rounding -> many ties
+        assert fast_roc_auc(y, p) == pytest.approx(roc_auc_score(y, p))
+        assert fast_average_precision(y, p) == pytest.approx(average_precision_score(y, p))
+        np.testing.assert_allclose(f1_grid(y, p), [f1_score(y, p >= t, zero_division=0) for t in GRID])
+        pr = (p > .5).astype(int)
+        tp, fp = ((y == 1) & (pr == 1)).sum(), ((y == 0) & (pr == 1)).sum()
+        fn, tn = ((y == 1) & (pr == 0)).sum(), ((y == 0) & (pr == 0)).sum()
+        f1, k = _from_counts(tp, fp, fn, tn)
+        assert f1 == pytest.approx(f1_score(y, pr)) and k == pytest.approx(cohen_kappa_score(y, pr))

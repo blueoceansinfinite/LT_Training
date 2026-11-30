@@ -3,7 +3,6 @@ import hashlib
 import re
 from types import SimpleNamespace
 
-import pandas as pd
 import pytest
 
 from lt import rules as R
@@ -113,7 +112,7 @@ def test_prompt_has_unit_of_coding_instruction(all_rules):
     p, info = PromptBuilder(all_rules["cognitivism"], render, count, 100000).build(row())
     assert "activity the TARGET line belongs to" in p
     assert "clearly present in the TARGET line" not in p          # old wrong instruction
-    assert "Guide for the 'Assessment' section" in p
+    assert "Guide for this line's section ('Assessment')" in p
     assert "TARGET: Speaker1 (teacher): why is the colour green?" in p
     assert p.rstrip().endswith("<assistant>")
     assert info["dropped"] == []
@@ -163,3 +162,42 @@ def test_rag_example_from_row():
                         ctx_before=[dict(speaker="Speaker1", text="this is known as?", annotation="")], ctx_after=[])
     e = Example.from_row(r, "behaviourism")
     assert e.label == 1 and e.target["role"] == "student" and e.id == "line9"
+
+
+def test_estimate_matches_exact_and_few_exact_calls(all_rules):
+    r = all_rules["cognitivism"]
+    ex, _ = select_fewshot(r, [], {})
+    pb = PromptBuilder(r, render, count, 1400)
+    for sec in ("Teaching", "Assessment", "Preassessment"):
+        p, info = pb.build(row(global_encoding=sec), ex, static_examples=True)
+        assert info["n_estimated"] == info["n_tokens"]          # whitespace counter is exactly additive
+    assert pb.n_exact_calls == 3                                # one exact tokenization per prompt
+
+
+def test_shared_prefix_for_kv_cache(all_rules):
+    r = all_rules["behaviourism"]
+    ex, _ = select_fewshot(r, [], {})
+    pb = PromptBuilder(r, render, count, 10**6)
+    p1, i1 = pb.build(row(text="first line", global_encoding="Teaching"), ex, static_examples=True)
+    p2, i2 = pb.build(row(text="another one", global_encoding="Assessment"), ex, static_examples=True)
+    assert i1["prefix_chars"] == i2["prefix_chars"] > 0
+    assert p1[:i1["prefix_chars"]] == p2[:i2["prefix_chars"]]
+    assert "Labelled examples" in p1[:i1["prefix_chars"]]          # fixed few-shot lives in the prefix
+    assert "TARGET: Speaker1 (teacher): first line" in p1[i1["prefix_chars"]:]
+    assert "Guide for this line's section" in p1[i1["prefix_chars"]:]
+    p3, i3 = pb.build(row(), ex[:4], static_examples=False)        # RAG: examples after the prefix
+    assert "Labelled examples" in p3[i3["prefix_chars"]:]
+
+
+def test_fewshot_examples_carry_roles(all_rules):
+    ex, _ = select_fewshot(all_rules["behaviourism"], [], {})
+    p, _ = PromptBuilder(all_rules["behaviourism"], render, count, 10**6).build(row(), ex)
+    assert "Speaker1 (teacher): you should not look outside" in p
+    assert "Speaker2 (student): 16.004, 16." in p
+
+
+def test_force_drop(all_rules):
+    pb = PromptBuilder(all_rules["behaviourism"], render, count, 10**6, force_drop=("method_table", "subject_patterns"))
+    p, info = pb.build(row())
+    assert "Method table" not in p and "Subject patterns" not in p
+    assert info["dropped"] == ["forced:method_table", "forced:subject_patterns"]

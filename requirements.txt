@@ -10,7 +10,7 @@ matplotlib
 pytest
 # --- text models (GPU) ---
 torch                      # CUDA build on the RTX 4090 box
-transformers>=4.50
+transformers>=4.50,<5.40       # tested 5.24; past_key_values kwarg removed in 5.40
 accelerate
 bitsandbytes>=0.43         # native Windows support
 peft
