@@ -113,3 +113,27 @@ The run finished without errors, but parts of the `results.md` table were mislea
   - CON validation episode has no positives, so no adapter selection is possible.
   - CON prompting is near-constant.
 - Next: folds 1–5 (prompting, then LoRA), with the same settings as fold 0. Commands are in `HANDOFF.md` §4b.
+
+### 2026-12-01 ~13:00–18:44 — Step A: prompting folds 1–5 (zeroshot/fewshot/rag × 3 theories)
+- Did: `05_run_prompting.py --folds 1 2 3 4 5 --allow-draft`, then `21_evaluate.py`. No errors.
+  The only warning was that `errors_behaviourism__lora_rules.xlsx` was open in Excel, so it was not updated (this is the new graceful skip).
+- Result (`work/results.csv`): prompting rows now cover all 6 folds (n=19,088), so thresholds are tuned on the other folds.
+  Last fold timing: rag about 0.234 s/line, peak 15.16 GiB.
+
+  | theory | config | F1 | kappa | ROC-AUC | PR-AUC |
+  |---|---|---|---|---|---|
+  | behaviourism | fewshot_rules | 0.612 | 0.175 | 0.633 | 0.559 |
+  | behaviourism | emb_lr (baseline) | 0.626 | 0.143 | 0.668 | 0.593 |
+  | cognitivism | rag_rules | 0.815 | 0.380 | 0.785 | 0.899 |
+  | cognitivism | emb_lr (baseline) | 0.882 | 0.344 | 0.801 | 0.912 |
+  | constructivism | rag_rules | 0.165 | 0.153 | 0.732 | 0.077 |
+  | constructivism | zeroshot_rules | 0.150 | 0.142 | 0.780 | 0.082 |
+
+  Prompting without training does NOT beat the baselines on ROC-/PR-AUC for BEH/COG. CON is better than the baselines
+  (ROC-AUC 0.73–0.78 vs 0.53–0.56) but PR-AUC stays below 0.09.
+- Observations (no action yet; evaluation-only, no GPU rerun needed):
+  - The tuned threshold is often 0.05, the bottom of the search grid (`lt/evaluate.py GRID`), for COG prompting and for
+    BEH zeroshot/fewshot. The best threshold may lie below the grid, so F1/kappa of those rows may be understated (AUCs are
+    unaffected). Candidate fix: extend the grid downwards (or search on quantiles of p). Decide after LoRA.
+  - CON thresholds swing from 0.05 to 0.95 between folds, which means CON F1 is unstable (the bootstrap CI includes 0).
+- Next: LoRA folds 1–5 started 18:48 (`behaviourism fold 1`: val episode 48, 131 lines, 58 positives). The settings guard passed.
