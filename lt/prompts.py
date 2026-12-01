@@ -109,6 +109,7 @@ def fmt_example(ex: Example):
 
 
 EXAMPLES_HEAD = "Labelled examples (same format as the query):"
+RAG_HEAD = "Similar coded lines from other classrooms (same format as the query):"   # when fixed examples are also present
 
 
 def rule_sections(rules):
@@ -199,19 +200,24 @@ class PromptBuilder:
         return sum(self.n(x) for x in lines) + self._n_sep_line * max(len(lines) - 1, 0)
 
     # ---- assembly ----
-    def _parts(self, keep, ex, static_examples, mined, guide, q, nb, na, gesture):
-        """Returns (static_parts, variable_parts) as lists of strings."""
+    @staticmethod
+    def _block(head, ex):
+        return (head + SEP_PART + SEP_PART.join(fmt_example(e) for e in ex)) if ex else None
+
+    def _parts(self, keep, ex, fixed, mined, guide, q, nb, na, gesture):
+        """Returns (static_parts, variable_parts). fixed examples -> shared prefix; ex (retrieved) -> after it."""
         static = [self.sections[k] for k in ORDER if k in self.sections and k in keep]
         if mined and "mined" in keep:
             static.append(mined)
-        exb = (EXAMPLES_HEAD + SEP_PART + SEP_PART.join(fmt_example(e) for e in ex)) if ex else None
         var = []
-        if exb and static_examples:
-            static.append(exb)
+        fb = self._block(EXAMPLES_HEAD, fixed)
+        if fb:
+            static.append(fb)
         if guide:
             var.append(guide)
-        if exb and not static_examples:
-            var.append(exb)
+        rb = self._block(RAG_HEAD if fixed else EXAMPLES_HEAD, ex)
+        if rb:
+            var.append(rb)
         before = q["before"][len(q["before"]) - nb:] if nb else []
         qlines = ["Query"] + block_lines(q["section"], before, q["target"], q["after"][:na])
         if gesture:
@@ -220,16 +226,17 @@ class PromptBuilder:
         var.append(instruction(self.label))
         return static, var
 
-    def _estimate(self, keep, ex, mined, guide, q, nb, na, gesture):
+    def _estimate(self, keep, ex, fixed, mined, guide, q, nb, na, gesture):
         parts = [self.sections[k] for k in ORDER if k in self.sections and k in keep]
         n = sum(self.n(x) for x in parts)
         k = len(parts)
         if mined and "mined" in keep:
             n += self.n(mined)
             k += 1
-        if ex:
-            n += self.n(EXAMPLES_HEAD) + sum(self.n(fmt_example(e)) for e in ex) + self._n_sep_part * len(ex)
-            k += 1
+        for head, lst in ((EXAMPLES_HEAD, fixed), (RAG_HEAD if fixed else EXAMPLES_HEAD, ex)):
+            if lst:
+                n += self.n(head) + sum(self.n(fmt_example(e)) for e in lst) + self._n_sep_part * len(lst)
+                k += 1
         if guide:
             n += self.n(guide)
             k += 1
@@ -249,14 +256,21 @@ class PromptBuilder:
         prefix_chars = pos + len(pre_user) if pos >= 0 else 0
         return prompt, prefix_chars
 
-    def build(self, row=None, examples=(), mined=None, gesture=None, query=None, static_examples=False):
+    def build(self, row=None, examples=(), mined=None, gesture=None, query=None, static_examples=False,
+              fixed_examples=()):
         """row: dataset row (namedtuple) or query dict {section, target, before, after}.
-        static_examples=True puts the examples in the shared prefix (fixed few-shot); False after it (RAG)."""
+        examples: per-line (retrieved) examples, placed after the shared prefix.
+        static_examples=True: `examples` are fixed few-shot and go in the shared prefix instead.
+        fixed_examples: fixed few-shot in the prefix IN ADDITION to retrieved `examples` (fewshot_rag_rules).
+        Over budget, retrieved examples are dropped before fixed ones (each kept >= min_per_class per class)."""
         q = query or dict(section=row.global_encoding or "", target=_query_turn(row),
                           before=list(row.ctx_before), after=list(row.ctx_after))
         guide = section_guide(self.rules, q["section"])
         keep = (set(self.sections) | {"mined"}) - set(self.force_drop)
-        ex = list(examples)
+        if static_examples:
+            fixed, ex = list(examples), []
+        else:
+            fixed, ex = list(fixed_examples), list(examples)
         nb, na = len(q["before"]), len(q["after"])
         dropped = [f"forced:{k}" for k in self.force_drop]
 
@@ -275,16 +289,17 @@ class PromptBuilder:
                 if k in keep and (k in self.sections or (k == "mined" and mined)):
                     keep.discard(k)
                     yield k
-            while True:
-                pos = [i for i, e in enumerate(ex) if e.label == 1]
-                neg = [i for i, e in enumerate(ex) if e.label == 0]
-                big = pos if len(pos) >= len(neg) else neg
-                if len(big) <= self.min_per_class:
-                    big = neg if big is pos else pos
-                if len(big) <= self.min_per_class:
-                    break
-                e = ex.pop(big[0])                       # first = least similar for RAG lists
-                yield f"example:{e.id}"
+            for lst in (ex, fixed):                      # retrieved first, then fixed
+                while True:
+                    pos = [i for i, e in enumerate(lst) if e.label == 1]
+                    neg = [i for i, e in enumerate(lst) if e.label == 0]
+                    big = pos if len(pos) >= len(neg) else neg
+                    if len(big) <= self.min_per_class:
+                        big = neg if big is pos else pos
+                    if len(big) <= self.min_per_class:
+                        break
+                    e = lst.pop(big[0])                  # first = least similar for RAG lists
+                    yield f"example:{e.id}"
             yield from ctx_steps(self.min_context)
             for k in ("shared_other", "roles"):
                 if k in keep and k in self.sections:
@@ -301,19 +316,20 @@ class PromptBuilder:
                 raise PromptBudgetError(f"prompt for {self.label} still {n_now} tokens > {self.max_tokens} after "
                                         f"all allowed drops ({dropped})") from None
 
-        est = self._estimate(keep, ex, mined, guide, q, nb, na, gesture)
+        est = self._estimate(keep, ex, fixed, mined, guide, q, nb, na, gesture)
         while est > self.max_tokens:
             advance(est)
-            est = self._estimate(keep, ex, mined, guide, q, nb, na, gesture)
+            est = self._estimate(keep, ex, fixed, mined, guide, q, nb, na, gesture)
         while True:
-            static, var = self._parts(keep, ex, static_examples, mined, guide, q, nb, na, gesture)
+            static, var = self._parts(keep, ex, fixed, mined, guide, q, nb, na, gesture)
             prompt, prefix_chars = self._render(static, var)
             self.n_exact_calls += 1
             n = self._exact(prompt)
             if n <= self.max_tokens:
                 break
             advance(n)
-        info = dict(n_tokens=n, n_estimated=est, dropped=dropped, n_examples=len(ex), ctx_before=nb, ctx_after=na,
+        info = dict(n_tokens=n, n_estimated=est, dropped=dropped, n_examples=len(ex) + len(fixed),
+                    n_fixed_examples=len(fixed), n_retrieved_examples=len(ex), ctx_before=nb, ctx_after=na,
                     prefix_chars=prefix_chars)
         return prompt, info
 

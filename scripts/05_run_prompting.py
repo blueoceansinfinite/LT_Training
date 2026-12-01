@@ -41,7 +41,7 @@ log.info("few-shot source_episode names NOT in episode_map (never filtered; conf
          + json.dumps({k: v for k, v in un.items()}))
 
 E = None
-if "rag_rules" in a.config:
+if {"rag_rules", "fewshot_rag_rules"} & set(a.config):
     from lt.embed import load_or_build
     E, _ = load_or_build(df, C.WORK, C.EMB)
 

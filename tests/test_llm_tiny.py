@@ -89,7 +89,7 @@ def test_prompting_script(pipeline, tiny):
     run("05_run_prompting.py", env, "--folds", "0", "--limit", "6", "--mined", "--config", "rag_rules",
         "--model", str(tiny), *GPU)
     preds = tmp / "work" / "preds"
-    for cfg in ("zeroshot_rules", "fewshot_rules", "rag_rules"):
+    for cfg in ("zeroshot_rules", "fewshot_rules", "rag_rules", "fewshot_rag_rules"):
         for lab in ("behaviourism", "cognitivism", "constructivism"):
             d = pd.read_csv(preds / f"{lab}__{cfg}_limit6.csv")
             assert len(d) == 12 and d.p.between(0, 1).all()

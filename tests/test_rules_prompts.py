@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from lt import rules as R
-from lt.prompts import Example, PromptBudgetError, PromptBuilder, select_fewshot
+from lt.prompts import Example, PromptBudgetError, PromptBuilder, select_fewshot  # noqa: F401
 
 LABELS = ["behaviourism", "cognitivism", "constructivism"]
 
@@ -201,3 +201,46 @@ def test_force_drop(all_rules):
     p, info = pb.build(row())
     assert "Method table" not in p and "Subject patterns" not in p
     assert info["dropped"] == ["forced:method_table", "forced:subject_patterns"]
+
+
+def test_fewshot_plus_rag_layout_and_drop_order(all_rules):
+    r = all_rules["cognitivism"]
+    fixed, _ = select_fewshot(r, [], {})
+    fixed = fixed[:4]
+    rag = [Example(label=c, target=dict(speaker="Speaker2", text=f"retrieved {i} {c}", role="student"), id=f"line{i}{c}")
+           for i in range(3) for c in (0, 1)]
+    pb = PromptBuilder(r, render, count, 10**6)
+    p, info = pb.build(row(), rag, fixed_examples=fixed)
+    pre, suf = p[:info["prefix_chars"]], p[info["prefix_chars"]:]
+    assert "Labelled examples" in pre and "retrieved" not in pre          # fixed examples cached in the prefix
+    assert "Similar coded lines from other classrooms" in suf and "retrieved 0 1" in suf
+    assert (info["n_fixed_examples"], info["n_retrieved_examples"]) == (4, 6)
+    # tight budget: retrieved examples are dropped before any fixed example
+    fd = ("method_table", "subject_patterns")                          # so the next thing to go is an example
+    full = PromptBuilder(r, render, count, 10**6, force_drop=fd).build(row(), rag, fixed_examples=fixed)[1]["n_tokens"]
+    p2, i2 = PromptBuilder(r, render, count, full - 15, force_drop=fd).build(row(), rag, fixed_examples=fixed)
+    ex_drops = [d for d in i2["dropped"] if d.startswith("example:")]
+    assert ex_drops and all(d.startswith("example:line") for d in ex_drops)
+    assert i2["n_fixed_examples"] == 4
+
+
+def test_fewshot_rag_fold_prompts_are_leak_free():
+    import numpy as np
+    from lt.dataset import build, train_test_idx
+    from lt.prompting import build_fold_prompts
+    from tests.test_folds_dataset import fake_lines
+    df = build(fake_lines(), 5, 6, 42)
+    r = R.load_rules("behaviourism", allow_draft=True)
+    E = np.random.default_rng(1).normal(size=(len(df), 16)).astype("float32")
+    tr, te = train_test_idx(df, 2, "behaviourism")
+    test_ep = int(df.episode_id.iloc[te[0]])
+    name2ep = {"20220817_124545_11b_chem_tr": test_ep}                  # this source episode is in the test fold
+    pb = PromptBuilder(r, render, count, 10**6)
+    prompts, infos, extra = build_fold_prompts(df, "behaviourism", "fewshot_rag_rules", r, pb, te[:4], tr, name2ep, E, 4)
+    assert all(e.startswith("BEH-") for e in extra["fewshot_dropped_for_leakage"])
+    assert "BEH-EX3" in extra["fewshot_dropped_for_leakage"] and "BEH-EX3" not in extra["fewshot_used"]
+    assert len(extra["fewshot_used"]) <= 4
+    assert all(i["n_retrieved_examples"] == 4 for i in infos)          # FEWSHOT_RAG_K = 2 per class
+    test_texts = set(df.text.iloc[te]) - set(df.text.iloc[tr])
+    for p in prompts:
+        assert not any(f": {t}\n" in p.split("Query")[0] for t in test_texts if t)

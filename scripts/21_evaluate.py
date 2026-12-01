@@ -17,7 +17,7 @@ from lt.report import md_table
 from lt.rules import cue_hits, load_rules
 
 ABLATION = ["tfidf_lr", "emb_lr", "zeroshot_rules", "zeroshot_rules_mined", "fewshot_rules", "fewshot_rules_mined",
-            "rag_rules", "rag_rules_mined", "lora_rules"]
+            "rag_rules", "rag_rules_mined", "fewshot_rag_rules", "fewshot_rag_rules_mined", "lora_rules"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episodes)")
