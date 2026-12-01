@@ -46,3 +46,16 @@ def add_gpu_args(ap, bs_default):
                     help="4bit NF4 on CUDA (real runs); none = full precision (CPU tests with a tiny model)")
     ap.add_argument("--allow-draft", dest="allow_draft", action="store_true",
                     help="accept rule files with status=draft (smoke tests only)")
+    ap.add_argument("--allow-mixed-settings", dest="allow_mixed", action="store_true",
+                    help="run a fold even if its settings/rule files differ from folds already saved (not recommended)")
+
+
+def refuse_mixed(conflicts, log, allow, what):
+    """Stop before a GPU run that would mix settings across folds of one result file."""
+    if not conflicts:
+        return
+    for f, k, old, new in conflicts:
+        log.warning(f"{what}: fold {f} was run with {k}={old!r}, now {k}={new!r}")
+    if not allow:
+        raise SystemExit(f"{what}: settings differ from folds already saved (see above). Re-run with the same "
+                         "settings, or pass --allow-mixed-settings, or --force those folds.")

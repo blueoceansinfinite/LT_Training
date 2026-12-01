@@ -2,6 +2,8 @@
 
 Full spec: **CLAUDE_CODE_BRIEF.md** (it wins over anything else, including this file).
 On the GPU machine start with **HANDOFF.md** (setup, run order, STOP gates, resume/monitoring).
+**DEVLOG.md** is the project's history: add an entry after every run step and every bug fix (what ran, results from
+files, bugs: symptom -> cause -> fix -> test). Commit after each entry.
 
 ## Summary
 We detect three learning theories (behaviourism, cognitivism, constructivism) in 48
@@ -35,8 +37,8 @@ grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked
 | M0 | nvidia-smi report; ingest + episode detection + `work/reports/ingest.md`; episode map confirmed | done 2026-11-30: 48 episodes, 19,141 lines; user confirmed layout + episode numbering. Teacher = Speaker1 and annotation-row handling are defaults the user has not explicitly confirmed |
 | M1 | A/V alignment check, offsets confirmed | — |
 | M2 | rule schema + loader, prompt builder, text mining, cue-suggestion sheets; JSONs approved | code + tests done; JSONs still draft |
-| M3 | baselines + prompting + fixed LoRA; smoke test green | code done; GPU paths unexecuted (no CUDA on Mac) |
-| M4 | full text runs + evaluation (`results.md`) | — |
+| M3 | baselines + prompting + fixed LoRA; smoke test green | done 2026-11-30 on the RTX 4090; smoke RED only on prefix-cache tolerance (shown to be batch noise) and constant CON prompting |
+| M4 | full text runs + evaluation (`results.md`) | fold 0 done 2026-12-01 (draft rules v0.1, LoRA `--max_train 6000`); folds 1-5 next (HANDOFF §4b) |
 | M5 | pose + gesture detectors + QA overlays | — |
 | M6 | video mining + visual-cue evidence + video models | — |
 | M7 | fusion + smoothing + inter-coder kappa | — |

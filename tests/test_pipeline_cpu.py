@@ -69,6 +69,11 @@ def test_cpu_pipeline(tmp_path):
     assert set(res.label) == {"behaviourism", "cognitivism", "constructivism"}
     assert (res[res.label == "cognitivism"].ROC_AUC > 0.8).all()     # synthetic cues are easy
     assert (tmp_path / "work" / "reports" / "results.md").exists()
+    # regression (2026-12-01): a second run must not read its own *.oof.csv outputs as new configs
+    run("21_evaluate.py", env, "--B", "20")
+    res2 = pd.read_csv(tmp_path / "work" / "results.csv")
+    assert not res2.config.str.endswith(".oof").any() and len(res2) == len(res)
+    assert not list((tmp_path / "work" / "preds").glob("*.oof.oof.csv"))
 
 
 def test_apply_review_only_approved_rows(tmp_path):

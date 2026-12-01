@@ -16,7 +16,7 @@ $PY scripts/07_smoke_test.py $EXTRA          # must be GREEN before anything bel
 # fold 0, all LTs
 $PY scripts/05_run_prompting.py --folds 0 $EXTRA
 for L in behaviourism cognitivism constructivism; do
-  $PY scripts/06_lora_finetune.py --label $L --fold 0 $EXTRA
+  $PY scripts/06_lora_finetune.py --label $L --fold 0 --max_train 6000 $EXTRA
 done
 $PY scripts/21_evaluate.py
 
@@ -29,7 +29,7 @@ $PY scripts/05_run_prompting.py $EXTRA
 $PY scripts/05_run_prompting.py --mined $EXTRA                      # mined-cue ablation
 for F in 1 2 3 4 5; do
   for L in behaviourism cognitivism constructivism; do
-    $PY scripts/06_lora_finetune.py --label $L --fold $F $EXTRA
+    $PY scripts/06_lora_finetune.py --label $L --fold $F --max_train 6000 $EXTRA
   done
 done
 $PY scripts/21_evaluate.py

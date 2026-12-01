@@ -1,0 +1,115 @@
+# Development log — LT detection
+
+How the project changed over time: what was run, what broke, and what was fixed.
+Newest entry at the bottom. **Every run step and every bug fix gets an entry** (date, what, result, files).
+Numbers are copied from files the code wrote (`work/reports/*`, `work/preds/*.meta.json`, `work/logs/*`), never typed in by hand.
+
+Format of an entry:
+
+```
+### YYYY-MM-DD HH:MM — <short title>
+- Did: <command(s) or code change>
+- Result: <numbers / outcome, with the file they came from>
+- Bugs found: <symptom -> cause -> fix -> test that guards it>
+- Next: <what should happen next>
+```
+
+---
+
+## Phase 1 — Pipeline scaffold (Mac, no GPU), 2026-11-30
+
+### 2026-11-30 11:18–11:56 — Text pipeline written (commits d6bb40d, bbde197, 15a2af4)
+- Did: `lt/` package and numbered CLIs `00`–`07`, `21` for milestones M0–M3. Then a review pass with correctness fixes, and
+  resumable checkpoints in every GPU job (prompting saves every 512 lines; LoRA checkpoints every 25 steps / 10 min).
+- Result: tests pass on CPU with a tiny Qwen2 model. Real-model GPU paths had not been run.
+
+## Phase 2 — Setup on the Windows GPU box, 2026-11-30
+
+### 13:07–13:46 — Windows setup fixes (commits cbab50e, f232ae1, b088799)
+- Bugs found:
+  - `local.env` written by PowerShell/Notepad starts with a UTF-8 BOM, so the first key did not parse. Fix: `config.py` tolerates the BOM.
+  - `pytest` collected `scripts/07_smoke_test.py` as a test. Fix: `pytest.ini` collects `tests/` only.
+  - `requirements.txt` listed `torch`. On Windows the PyPI wheel is CPU-only and replaced the CUDA build. Fix: torch removed
+    from requirements (install it first from the cu128 index); video requirements split into their own file.
+
+### 15:12 — M0: ingest on the real coding sheet (commit 884ae1c)
+- Result: 48 episodes, 19,141 lines (`work/reports/ingest.md`). The real sheet has 8 columns, which differs from the brief (see CLAUDE.md).
+  Constructivism (CON) appears only in episodes 1, 13, 21, 30. 53 coder-note rows are kept as context and excluded from targets.
+- User confirmed the layout and the episode numbering.
+
+### 15:17 — Dataset, folds, baselines
+- Did: `01_build_dataset.py`, `02_mine_text.py`, `03c_build_index.py`, `04_run_baselines.py`.
+- Result: 6 episode-grouped folds (`work/reports/folds.md`). CON has no positives in folds 4 and 5. Fold 0 holds 114 of the 213 CON lines (episode 13).
+
+### 15:31–16:37 — GPU scoring fixes (commits 05d0e1d, 2cb39e4, 0e22a81)
+- Bugs found:
+  - Plain (non-cached) scoring at bs 8 × ~3k tokens ran out of memory under the 17 GiB cap. Fix: batches are bounded by padded tokens (`PLAIN_BATCH_TOKENS`=6144).
+  - Windows has no flash attention, and `enable_gqa` fell back to the slow math-kernel SDPA. Fix: repeat the KV heads instead.
+- Smoke test (`work/reports/smoke.md`, 16:28): **RED** on two checks:
+  1. "prefix cache matches plain scoring": max |dp| 0.062 against a 0.02 limit. `07b_prefix_cache_diag.py`
+     (`work/reports/prefix_cache_diag.json`) showed that plain bs1 vs plain batched already differ by max |dp| 0.20, and that
+     prefix vs plain flips 0 decisions at 0.5. So this is 4-bit/bf16 batch-shape noise, not a bug. Accepted; prefix cache kept.
+  2. CON zeroshot/fewshot give near-constant scores (sd 0.001 / 0.000): the prompted model almost never says CON. This is a
+     modelling/rules problem, not a code bug. Still open.
+- LoRA smoke: loss 3.15 -> 0.48, peak 12.24 GiB.
+
+## Phase 3 — Fold 0 GPU runs (M4 start), 2026-11-30 → 2026-12-01
+
+### 2026-11-30 16:54 → 2026-12-01 03:52 — LoRA fold 0 for all three theories
+- Did: `06_lora_finetune.py --label <LT> --fold 0 --max_train 6000 --allow-draft` (rules v0.1, status draft).
+- Result (`work/preds/*__lora_rules.meta.json`): 6,000 training lines, 188 steps, about 71 s/step (CON 57 s), about 3.7 h per theory,
+  peak 12.3 GiB. Scoring the test fold takes about 5 min.
+  - BEH validation episode 38, COG 11: the best adapter (by validation loss) was used.
+  - CON validation episode 37 has **no CON positives**, so the validation loss could not pick a best adapter and the final
+    adapter was used. CON training had only 99 positives in 6,000 lines.
+- Note: `config.py` `LORA_MAX_TRAIN = 0` (all lines) but fold 0 used `--max_train 6000`. Later folds MUST use 6000 too (see below).
+
+### 2026-12-01 ~04:00–05:00 — Prompting fold 0 + first evaluation
+- Did: `05_run_prompting.py --folds 0 --allow-draft`, then `21_evaluate.py`.
+- Result: about 0.065–0.085 s per line, about 4 min per (theory, config). `results.md` written.
+
+### 2026-12-01 — Review of the fold-0 results: three problems in evaluation, one risk in running
+The run finished without errors, but parts of the `results.md` table were misleading.
+
+- **Bug 1: the evaluator read its own output files.** `21_evaluate.py` globbed `work/preds/*__*.csv`, which also matches the
+  `<name>.oof.csv` files that the evaluator itself writes. Every rerun added fake configs (`tfidf_lr.oof`, `emb_lr.oof`, exact
+  duplicates of the real rows) and wrote `*.oof.oof.csv`. The next run would have added `lora_rules.oof` and the rest as well.
+  Fix: skip stems ending in `.oof`. Removed the 6 stray `*.oof.oof.csv` files.
+  Test: `test_pipeline_cpu.py` runs `21_evaluate.py` twice and asserts no `.oof` configs and no `.oof.oof.csv`.
+
+- **Bug 2 (reporting): untuned threshold presented as tuned.** The threshold for fold k is tuned on the other folds. With only
+  fold 0 done there are no other folds, so `tune_threshold` falls back to 0.5. Every LLM/LoRA row used thr = 0.5 (checked in the `.oof.csv` files),
+  but the report said "thresholds tuned on the other folds". This caused e.g. CON fewshot F1 = 0 (its maximum score is 0.119),
+  COG zeroshot recall 0.27 (the best in-fold threshold would be 0.05), and CON LoRA with only 14 of 3,101 lines at or above 0.5.
+  Fix: `evaluate()` reports `thr` and `thr_tuned`. `results.md` shows `folds` and `thr` columns and prints a warning
+  when a row covers fewer than 6 folds.
+  Test: `test_single_fold_threshold_is_flagged_untuned`.
+
+- **Bug 3 (reporting): rows scored on different lines were shown side by side.** The baselines were scored on all 19,088 lines,
+  the LLM rows on fold 0 only (3,101 lines; BEH prevalence 0.277 vs 0.448 overall; CON from one episode). Fix: under each
+  theory, `results.md` adds a table of every config restricted to the same folds, with threshold-free metrics only.
+  Fair fold-0 comparison (ROC-AUC / PR-AUC):
+
+  | theory | best baseline | lora_rules |
+  |---|---|---|
+  | behaviourism | tfidf 0.651 / 0.382 | 0.806 / 0.630 |
+  | cognitivism | emb 0.785 / 0.917 | 0.847 / 0.943 |
+  | constructivism | tfidf 0.650 / 0.118 | 0.793 / 0.397 |
+
+- **Minor:** writing an error-analysis workbook that is open in Excel raises `PermissionError` and the whole step stopped.
+  Fix: warn and skip that workbook.
+
+- **Risk (now guarded): folds trained with different settings.** `run_all.ps1 -Full` calls `06` without `--max_train`, so
+  folds 1–5 would have trained on ALL lines (about 2.7× longer) while fold 0 used 6,000. The same would happen if the rule files
+  were edited between folds. The result files would have silently mixed two experiments.
+  Fix: `lt/preds.setting_conflicts` + `_common.refuse_mixed`. Before loading the model, `05` and `06` compare the settings and rule
+  SHA with the folds already saved and stop if they differ (override: `--allow-mixed-settings`). `05` now also stores the rule SHA per fold.
+  Checked against the real fold-0 metadata: `--max_train 6000` passes; the default (0) is refused for all three theories.
+  Test: `test_setting_conflicts_between_folds`.
+
+- Tests: 158 passed (`pytest -q`, 258 s). `21_evaluate.py` rerun on the real data: no duplicate rows.
+- Open (not code bugs):
+  - Rule files are still `status: draft` (v0.1). Numbers for the paper should come from approved rules.
+  - CON validation episode has no positives, so no adapter selection is possible.
+  - CON prompting is near-constant.
+- Next: folds 1–5 (prompting, then LoRA), with the same settings as fold 0. Commands are in `HANDOFF.md` §4b.
