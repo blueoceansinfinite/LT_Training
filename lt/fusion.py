@@ -15,11 +15,14 @@ def logit(p):
     return np.log(p / (1 - p))
 
 
-def design(D, sections, cue_cols):
+def design(D, sections, cue_cols, extra_text=()):
     """Stacker inputs: logit p_text, logit p_video (imputed 0 = p 0.5 when no video) + has_video, cue hit flags,
     global_encoding one-hot (fixed category list), is_teacher."""
     X = [logit(D.p_text)[:, None]]
     names = ["logit_p_text"]
+    for c in extra_text:                                   # further text configs, e.g. fewshot_rag_rules next to LoRA
+        X.append(logit(D[f"p_{c}"])[:, None])
+        names.append(f"logit_p_{c}")
     if "p_video" in D:
         hv = D.p_video.notna().to_numpy()
         X += [np.where(hv, logit(D.p_video.fillna(0.5)), 0.0)[:, None], hv[:, None].astype(float)]
@@ -81,12 +84,12 @@ def rolling(D, col, k):
     return D.groupby("episode_id")[col].transform(lambda s: s.rolling(2 * k + 1, center=True, min_periods=1).mean())
 
 
-def stack_cv(D, sections, cue_cols, roll_k=2):
+def stack_cv(D, sections, cue_cols, roll_k=2, extra_text=()):
     """D: line_id, episode_id, fold, y, p_text, [p_video], cue cols, global_encoding, is_teacher.
     Returns D with p_fusion, p_fusion_roll, p_fusion_hmm (NaN for folds that could not be fitted) and the
     per-fold coefficients."""
     D = D.sort_values("line_id").reset_index(drop=True)
-    X, names = design(D, sections, cue_cols)
+    X, names = design(D, sections, cue_cols, extra_text)
     y = D.y.to_numpy().astype(int)
     f = D.fold.to_numpy()
     for c in ("p_fusion", "p_fusion_roll", "p_fusion_hmm"):

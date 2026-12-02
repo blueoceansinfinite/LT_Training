@@ -27,6 +27,8 @@ def test_video_fusion_chain(tmp_path):
     run("00_ingest.py", env)
     run("01_build_dataset.py", env)
     run("04_run_baselines.py", env, "--config", "tfidf_lr")
+    r = run("estimate_runtime.py", env)
+    assert "tfidf_lr" in r.stdout and "hours still needed" in r.stdout
     # synthetic pose caches, one per episode video (video_file = <id>.mp4)
     (work / "pose").mkdir(parents=True)
     for e in m.episode_id:
@@ -45,18 +47,34 @@ def test_video_fusion_chain(tmp_path):
     run("14_visual_evidence.py", env, "--B", "20")
     ev = pd.read_excel(tmp_path / "rules" / "review" / "constructivism_visual_evidence.xlsx")
     assert "CON-V1" in set(ev.id) and "reviewer_decision" in ev
-    run("16_train_video.py", env)
+    r = run("16_train_video.py", env, ok=(1,))                # rule JSONs are drafts: refused without the flag
+    assert "draft" in (r.stderr + r.stdout).lower()
+    run("16_train_video.py", env, "--allow-draft")
     for cfg in ("video_rules", "video_lgbm"):
         p = pd.read_csv(work / "preds" / f"cognitivism__{cfg}.csv")
         assert len(p) == 480 and p.p.between(0, 1).all()
     r = run("20_fusion.py", env)
     assert "text=tfidf_lr" in r.stdout
+    # a second all-fold text config (stand-in for fewshot_rag_rules) as an extra stacker input
+    import numpy as np
+    for lab in ("behaviourism", "cognitivism", "constructivism"):
+        t = pd.read_csv(work / "preds" / f"{lab}__tfidf_lr.csv")
+        t["p"] = (t.p * 0.7 + 0.3 * np.random.default_rng(0).random(len(t))).clip(0, 1)
+        t.to_csv(work / "preds" / f"{lab}__fewshot_rag_rules.csv", index=False)
+    r = run("20_fusion.py", env, "--text_config", "tfidf_lr", "--extra_text", "fewshot_rag_rules", "video_rules")
+    assert "skipped" in r.stdout and "fusion_multi" in r.stdout   # video_rules is not a text config
+    assert len(pd.read_csv(work / "preds" / "cognitivism__fusion_multi_hmm.csv")) == 480
+    assert json.loads((work / "fusion_choice.json").read_text())["cognitivism"]["text_config"] == "tfidf_lr"
+    for lab in ("behaviourism", "cognitivism", "constructivism"):     # keep auto-pick below on tfidf_lr
+        (work / "preds" / f"{lab}__fewshot_rag_rules.csv").unlink()
     for cfg in ("fusion", "fusion_roll", "fusion_hmm"):
         p = pd.read_csv(work / "preds" / f"behaviourism__{cfg}.csv")
         assert len(p) == 480 and p.fold.nunique() == 6
-    run("17_train_final.py", env)
+    run("17_train_final.py", env, ok=(1,))
+    run("17_train_final.py", env, "--allow-draft")
     b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
-    assert b["text_config"] == "tfidf_lr" and b["use_video"] and b["threshold_source"] == "OOF fusion_hmm"
+    assert b["text_config"] == "tfidf_lr" and b["use_video"] and b["threshold_source"].startswith("out-of-fold")
+    assert b["rules_status"] == "draft"
     run("21_evaluate.py", env, "--B", "20")
     res = pd.read_csv(work / "results.csv")
     assert {"video_lgbm", "fusion", "fusion_hmm"} <= set(res.config)

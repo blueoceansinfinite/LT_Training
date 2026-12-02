@@ -3,6 +3,7 @@
   python scripts/20_fusion.py                                   # auto-pick the best text / video configs
   python scripts/20_fusion.py --text_config lora_rules --video_config video_lgbm
   python scripts/20_fusion.py --no_video                        # text + metadata only
+  python scripts/20_fusion.py --text_config lora_rules --extra_text fewshot_rag_rules   # two text sources
 
 -> work/preds/<LT>__fusion.csv, __fusion_roll.csv, __fusion_hmm.csv; work/reports/fusion.md; work/fusion_choice.json
 Auto-pick = highest out-of-fold PR-AUC among configs that cover EVERY fold (the stacker for fold k needs the other
@@ -28,6 +29,9 @@ ap.add_argument("--label", choices=C.LABELS, nargs="*", default=C.LABELS)
 ap.add_argument("--text_config", default="auto")
 ap.add_argument("--video_config", default="auto")
 ap.add_argument("--no_video", action="store_true")
+ap.add_argument("--extra_text", nargs="*", default=[],
+                help="more text configs as extra stacker inputs (each must cover every fold), e.g. fewshot_rag_rules; "
+                     "outputs are then named fusion_multi*, so the single-text fusion stays comparable")
 ap.add_argument("--preds_dir", default=str(C.PREDS))
 a = ap.parse_args()
 pdir = Path(a.preds_dir)
@@ -62,6 +66,7 @@ rep = ["# Fusion (stacker on out-of-fold predictions, nested by fold) + smoothin
 choice = {}
 for lab in a.label:
     tc = candidates(lab, False)
+    tc_all = list(tc)
     if a.text_config != "auto":
         tc = [t for t in tc if t[1] == a.text_config]
     if not tc:
@@ -78,26 +83,39 @@ for lab in a.label:
         if vc:
             pr_v, vname, V = vc[0]
             D = D.merge(V[["line_id", "p"]].rename(columns={"p": "p_video"}), on="line_id", how="left")
+    extra = []
+    for ec in a.extra_text:
+        hit = [t for t in tc_all if t[1] == ec]
+        if not hit or ec == tname:
+            print(f"{lab}: extra text config {ec} skipped (missing, not covering every fold, or same as main)")
+            continue
+        D = D.merge(hit[0][2][["line_id", "p"]].rename(columns={"p": f"p_{ec}"}), on="line_id", how="inner")
+        extra.append(ec)
     D = D.merge(df[["line_id", "episode_id", "global_encoding", "is_teacher"]], on="line_id")
     pref = C.SHORT[lab] + "-V"
     cue_cols = []
     if F is not None:
         cue_cols = [c for c in F.columns if c.startswith(f"act_cue_{pref}") and c.endswith("_hit")]
         D = D.merge(F[["line_id"] + cue_cols], on="line_id", how="left")
-    out, coefs = stack_cv(D, sections, cue_cols, C.ROLL_LINES)
-    for cfg, col in (("fusion", "p_fusion"), ("fusion_roll", "p_fusion_roll"), ("fusion_hmm", "p_fusion_hmm")):
+    out, coefs = stack_cv(D, sections, cue_cols, C.ROLL_LINES, extra)
+    tag = "fusion_multi" if extra else "fusion"
+    for cfg, col in ((tag, "p_fusion"), (f"{tag}_roll", "p_fusion_roll"), (f"{tag}_hmm", "p_fusion_hmm")):
         o = out.dropna(subset=[col])
         save_preds(pdir, lab, cfg, pd.DataFrame(dict(line_id=o.line_id, fold=o.fold, y=o.y.astype(int), p=o[col])),
-                   meta=dict(text_config=tname, video_config=vname, cue_cols=cue_cols))
-    choice[lab] = dict(text_config=tname, text_pr_auc=pr_t, video_config=vname, video_pr_auc=pr_v, cue_cols=cue_cols)
-    rep += [f"## {lab}", "", f"text: **{tname}** (OOF PR-AUC {pr_t:.3f}); video: **{vname}** "
-            f"(PR-AUC on lines with video {pr_v:.3f}); {len(out)} lines, "
-            f"{int(out.get('p_video', pd.Series(dtype=float)).notna().sum()) if 'p_video' in out else 0} with video.", ""]
+                   meta=dict(text_config=tname, extra_text=extra, video_config=vname, cue_cols=cue_cols))
+    rep += [f"## {lab}", "", f"text: **{tname}**{' + ' + ', '.join(extra) if extra else ''} (OOF PR-AUC {pr_t:.3f}); "
+            f"video: **{vname}** (PR-AUC on lines with video {pr_v:.3f}); {len(out)} lines, "
+            f"{int(out.p_video.notna().sum()) if 'p_video' in out else 0} with video.", ""]
     if len(coefs):
         m = coefs.drop(columns="fold").mean().rename("mean coefficient").to_frame()
         m["sd over folds"] = coefs.drop(columns="fold").std()
         rep += [md_table(m.reset_index().rename(columns={"index": "input"})), ""]
-    print(f"{lab}: text={tname} video={vname} -> fusion, fusion_roll, fusion_hmm")
-(C.WORK / "fusion_choice.json").write_text(json.dumps(choice, indent=1, default=float))
-(C.REPORTS / "fusion.md").write_text("\n".join(rep), encoding="utf-8")
-print(f"report: {C.REPORTS / 'fusion.md'}  (run scripts/21_evaluate.py for the comparison table)")
+    print(f"{lab}: text={tname}{' + ' + str(extra) if extra else ''} video={vname} -> {tag}, {tag}_roll, {tag}_hmm")
+    if not extra:                   # fusion_choice.json describes the single-text fusion (used by 17 / dashboard)
+        choice[lab] = dict(text_config=tname, text_pr_auc=pr_t, video_config=vname, video_pr_auc=pr_v,
+                           cue_cols=cue_cols)
+if choice:
+    old = json.loads((C.WORK / "fusion_choice.json").read_text()) if (C.WORK / "fusion_choice.json").exists() else {}
+    (C.WORK / "fusion_choice.json").write_text(json.dumps({**old, **choice}, indent=1, default=float))
+(C.REPORTS / ("fusion_multi.md" if a.extra_text else "fusion.md")).write_text("\n".join(rep), encoding="utf-8")
+print(f"report: {C.REPORTS / ('fusion_multi.md' if a.extra_text else 'fusion.md')}  (run scripts/21_evaluate.py for the comparison table)")

@@ -12,7 +12,7 @@ Read this file first, then `CLAUDE.md` (non-negotiables) and `CLAUDE_CODE_BRIEF.
 - Video side + fusion + dashboard (M1, M5-M8), see section 9: alignment (01b), YOLO-pose (10), gestures (11),
   QA overlays (12), video mining/evidence (13/14), per-line features (15), video models (16), final models (17),
   fusion + smoothing (20), inter-coder kappa (23), `dashboard/app.py`.
-- 160 pytest tests. They include the GPU code paths run on CPU with a tiny random Qwen2 model
+- 162 pytest tests. They include the GPU code paths run on CPU with a tiny random Qwen2 model
   (scoring, shared-prefix KV cache, 05, 06 train/crash/resume/score, 07).
 
 ## 2. What has NOT been verified (your first job)
@@ -116,6 +116,13 @@ Setup once: `pip install torchvision --index-url https://download.pytorch.org/wh
 `pip install -r requirements-video.txt`, and ffmpeg on PATH (`winget install Gyan.FFmpeg`, new terminal).
 Check: `ffmpeg -version`, `python -c "import ultralytics, lightgbm, streamlit, faster_whisper"`.
 
+Timeline from YOUR measurements: `python scripts/estimate_runtime.py` (hours left per config from finished folds).
+
+Safe order when 01b (alignment) is already running: let it finish (results are saved after every episode); do not
+`git pull` into the folder while a job runs; then `git checkout scripts/21_evaluate.py` (local .oof fix is upstream),
+`git stash; git pull --no-edit; git stash pop`, `pytest -q`, and continue with `.\run_video.ps1 -SkipAlign`.
+ASR caches (`work/align/asr/*.json`) from the running job stay valid.
+
 Order (`.\run_video.ps1` runs steps 1-2 and stops; `.\run_video.ps1 -Go` runs everything). **Never run pose while LoRA trains.**
 
 | step | command | what to check |
@@ -125,9 +132,9 @@ Order (`.\run_video.ps1` runs steps 1-2 and stops; `.\run_video.ps1 -Go` runs ev
 | 3 | `10_pose_extract.py` | resumable (part every 5 min of footage). Progress: `status.py --watch 60`, `work/logs/pose.log`. Try `--hwaccel cuda` if decoding is the bottleneck. |
 | 4 | `11_gesture_events.py`, `12_qa_overlays.py` | `work/reports/gestures.md`; `work/qa/clips/*.mp4` + `work/qa/contact_*.jpg`. The USER tunes `rules/gestures.json` (all thresholds are GUESSES), then rerun 11 (it notices the changed file). Teacher wrong in a video: add `data/teacher_roi.csv` (`video_id,t,x,y`, x/y in 0-1). |
 | 5 | `15_video_features.py`, `13_mine_video.py`, `14_visual_evidence.py` | `work/reports/video_mining.md` (incl. P(CON=1 / group_cluster)); `rules/review/<LT>_visual_evidence.xlsx` for the user to vet. |
-| 6 | `16_train_video.py` | `work/preds/<LT>__video_rules.csv`, `__video_lgbm.csv`, SHAP in `work/reports/video_shap_*`. |
-| 7 | `20_fusion.py` | needs a text config that covers ALL 6 folds (auto-picks the best one, e.g. tfidf_lr/emb_lr if LoRA only has fold 0). Adds fusion, fusion_roll, fusion_hmm. |
-| 8 | `17_train_final.py [--text_config lora_rules]` | frozen models in `work/final/<LT>/` for the dashboard (lora_rules uses the fold-0 adapter). |
+| 6 | `16_train_video.py [--allow-draft]` | `work/preds/<LT>__video_rules.csv`, `__video_lgbm.csv`, SHAP in `work/reports/video_shap_*`. Refuses draft rule files unless `--allow-draft`. |
+| 7 | `20_fusion.py [--extra_text fewshot_rag_rules]` | needs a text config that covers ALL 6 folds (auto-picks the best one, e.g. tfidf_lr/emb_lr if LoRA only has fold 0). Adds fusion, fusion_roll, fusion_hmm; with `--extra_text` also fusion_multi* (two text sources, e.g. LoRA + fewshot+RAG). |
+| 8 | `17_train_final.py --allow-draft [--text_config lora_rules / fewshot_rag_rules]` | frozen models in `work/final/<LT>/` for the dashboard (lora_rules = fold-0 adapter; fewshot_rag_rules = base Qwen + retrieval from all 48 episodes). Threshold source recorded in bundle.json. |
 | 9 | `21_evaluate.py` | full ablation table incl. video and fusion rows. |
 | 10 | `streamlit run dashboard/app.py` | pick a video, Run. Training episodes default to cross-validated predictions. |
 

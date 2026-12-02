@@ -18,7 +18,8 @@ from lt.rules import cue_hits, load_rules
 
 ABLATION = ["tfidf_lr", "emb_lr", "zeroshot_rules", "zeroshot_rules_mined", "fewshot_rules", "fewshot_rules_mined",
             "rag_rules", "rag_rules_mined", "fewshot_rag_rules", "fewshot_rag_rules_mined", "lora_rules",
-            "lora_rules_compact", "video_rules", "video_lgbm", "fusion", "fusion_roll", "fusion_hmm"]
+            "lora_rules_compact", "video_rules", "video_lgbm", "fusion", "fusion_roll", "fusion_hmm",
+            "fusion_multi", "fusion_multi_roll", "fusion_multi_hmm"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episodes)")

@@ -24,6 +24,8 @@ from lt.video_models import lgbm_cv, rule_weights, video_rules_p
 ap = argparse.ArgumentParser()
 ap.add_argument("--label", choices=C.LABELS, nargs="*", default=C.LABELS)
 ap.add_argument("--out_dir", default=str(C.PREDS))
+ap.add_argument("--allow-draft", dest="allow_draft", action="store_true",
+                help="accept rule files with status=draft (video_rules weights come from their visual_cues)")
 a = ap.parse_args()
 log = get_logger("video_models")
 from pathlib import Path  # noqa: E402
@@ -39,7 +41,7 @@ for lab in a.label:
     y = F[lab].astype(int).to_numpy()
     folds = F.fold.to_numpy()
     meta = dict(lines_total=n_all, lines_with_video=len(F), excluded_no_video=n_all - len(F))
-    w = rule_weights(load_rules(lab, allow_draft=True), G.get("strength_weight", {}))
+    w = rule_weights(load_rules(lab, allow_draft=a.allow_draft), G.get("strength_weight", {}))
     p, used = video_rules_p(F, w)
     save_preds(Path(a.out_dir), lab, "video_rules", pd.DataFrame(dict(line_id=F.line_id, fold=folds, y=y, p=p)),
                meta=dict(**meta, cues_used=used, weights=w))

@@ -73,6 +73,18 @@ def asr_for(video, vid, dur):
 
 prev = C.ALIGN_DIR / "suggested_offsets.csv"
 old = pd.read_csv(prev) if prev.exists() else pd.DataFrame()
+
+
+def _save(rows):
+    """Merge this run's rows into suggested_offsets.csv (rows of episodes not in this run are kept)."""
+    R = pd.DataFrame(rows)
+    if len(old) and "episode_id" in old:
+        R = pd.concat([old[~old.episode_id.isin(R.episode_id)], R])
+    R = R.sort_values("episode_id")
+    tmp = prev.with_suffix(".tmp")
+    R.to_csv(tmp, index=False)
+    tmp.replace(prev)
+    return R
 rows = []
 t0 = time.time()
 for i, e in enumerate(emap.itertuples()):
@@ -112,7 +124,9 @@ for i, e in enumerate(emap.itertuples()):
             s = max(float(ln.start) + off - 1.0, 0.0)
             if s >= dur:
                 continue
-            out = C.ALIGN_DIR / "clips" / f"ep{e.episode_id:02d}_{k}_{int(ln.start)}s.mp4"
+            out = C.ALIGN_DIR / "clips" / f"ep{e.episode_id:02d}_{k}_{int(ln.start)}s_off{off:+.1f}.mp4"
+            if out.exists():                                  # same line, same offset: already rendered
+                continue
             w = None
             for t, fr in frames(video, a.clip_fps, start=s, end=min(s + 10, dur), max_w=960):
                 if w is None:
@@ -124,13 +138,11 @@ for i, e in enumerate(emap.itertuples()):
                 w.write(fr)
             if w:
                 w.close()
+    _save(rows)                                              # after every episode: a crash loses nothing
     progress.write("align", stage="align", done=i + 1, total=len(emap),
                    eta=progress.fmt_eta((time.time() - t0) / (i + 1) * (len(emap) - i - 1)))
 
-R = pd.DataFrame(rows)
-if len(old) and a.episodes:
-    R = pd.concat([old[~old.episode_id.isin(R.episode_id)], R]).sort_values("episode_id")
-R.to_csv(prev, index=False)
+R = _save(rows)
 cols = [c for c in ["episode_id", "video_id", "offset_sec", "drift_sec_per_10min", "n_inliers", "n_matches",
                     "mad", "map_offset_sec", "flags"] if c in R.columns]
 n_flag = int((R.get("flags", pd.Series(dtype=str)).fillna("") != "").sum())

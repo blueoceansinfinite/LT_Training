@@ -51,7 +51,11 @@ def frames(path, fps, start=0.0, end=None, max_w=1280, hwaccel=None):
         cmd += ["-t", f"{max(end - start, 0):.3f}"]
     cmd += ["-an", "-vf", f"fps={fps},scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     n = w * h * 3
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=n * 4)
+    # stderr goes to a temp file, never an unread pipe: a video with many decode errors would fill the pipe,
+    # block ffmpeg and hang this generator forever
+    import tempfile
+    errf = tempfile.TemporaryFile()
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, bufsize=n * 4)
     i = 0
     try:
         while True:
@@ -64,6 +68,7 @@ def frames(path, fps, start=0.0, end=None, max_w=1280, hwaccel=None):
         p.stdout.close()
         p.kill()
         p.wait()
+        errf.close()
 
 
 def frame_at(path, t, max_w=1280):
@@ -99,7 +104,9 @@ class VideoWriter:
             cmd += ["-ss", f"{s:.3f}", "-t", f"{d:.3f}", "-i", str(v), "-map", "0:v", "-map", "1:a", "-c:a", "aac",
                     "-shortest"]
         cmd += ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out)]
-        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        import tempfile
+        self.errf = tempfile.TemporaryFile()                 # not a pipe: see frames()
+        self.p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=self.errf)
         self.out = Path(out)
 
     def write(self, frame):
@@ -107,8 +114,11 @@ class VideoWriter:
 
     def close(self):
         self.p.stdin.close()
-        err = self.p.stderr.read().decode(errors="replace")
-        if self.p.wait() != 0:
+        rc = self.p.wait()
+        self.errf.seek(0)
+        err = self.errf.read().decode(errors="replace")
+        self.errf.close()
+        if rc != 0:
             raise RuntimeError(f"ffmpeg failed writing {self.out}: {err[-500:]}")
         return self.out
 

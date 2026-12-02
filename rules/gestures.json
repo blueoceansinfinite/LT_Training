@@ -4,6 +4,7 @@
   "keypoint_conf": 0.3,
   "min_person_conf": 0.35,
   "min_track_frames": 10,
+  "_teacher_note": "teacher = stitched tracks with the highest standing share x screen time; in frames where tracking lost them, the tallest full-body standing person whose box ends above teacher_fallback_max_y2 (so a student presenting while the teacher is off-camera can be taken for the teacher: check the overlays, override with data/teacher_roi.csv)",
   "teacher_fallback_max_y2": 0.97,
 
   "standing": {

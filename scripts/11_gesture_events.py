@@ -55,7 +55,7 @@ for v in vids:
                                       teacher_override=over.get(v), n_events=len(ev))))
         log.info(f"{v}: {len(S)} s, {len(ev)} events, {time.time() - t0:.1f}s")
     row = dict(video=v, seconds=len(S), teacher_present=S.teacher_present.mean(), people=S.n_people.mean())
-    for g in ["facing_board", "pointing", "gesticulating", "teacher_moving", "teacher_circulating", "hand_raised",
+    for g in ["facing_board", "writing", "pointing", "gesticulating", "teacher_moving", "teacher_circulating", "hand_raised",
               "student_standing", "heads_down", "whole_class_facing_front", "group_cluster", "mass_movement"]:
         row[g] = float((S[g] > 0).mean())
     summary.append(row)

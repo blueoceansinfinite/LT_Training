@@ -350,3 +350,20 @@ def test_prepare_and_export(tmp_path):
     assert list(x.columns[:7]) == ["Global encoding", "Speaker", "Transcript", "Time stamp", "Behaviourism",
                                    "Cognitivism", "Constructivism"]
     assert x["Time stamp"].tolist() == ["0:00:01", "0:00:05", "0:00:09"]
+
+
+def test_frames_past_declared_count_do_not_crash():
+    """ffmpeg's fps filter may emit a frame past floor(duration * fps); the frame grid must grow with the data."""
+    pose, meta = synthetic_pose(sec=20)
+    meta = dict(meta, n_frames=30)                          # data has 40 frames
+    S, ev, persons = GS.compute(pose, meta, G)
+    assert len(S) == 20
+
+
+def test_frames_reader_survives_noisy_stderr(tmp_path):
+    """A decode that writes lots to stderr must not hang (stderr is a file, not an unread pipe)."""
+    import inspect
+
+    from lt import video_io
+    src = inspect.getsource(video_io.frames) + inspect.getsource(video_io.VideoWriter)
+    assert "stderr=subprocess.PIPE" not in src

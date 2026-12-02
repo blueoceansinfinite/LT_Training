@@ -128,6 +128,52 @@ def load_bundle(label):
     return json.loads(p.read_text())
 
 
+_LLM = {}
+
+
+def _llm(name, device, log=print):
+    """Load the base LLM once per dashboard process (all three LTs share it; LoRA adapters are switched)."""
+    key = (name, device)
+    if key not in _LLM:
+        from lt.llm import load_llm
+        log(f"loading {name} (once)")
+        _LLM[key] = load_llm(name, device, C.MAX_GPU_MEM)
+    return _LLM[key]
+
+
+def _with_adapter(name, device, label, adapter, log=print):
+    from peft import PeftModel
+    tok, model, ids = _llm(name, device, log)
+    if not isinstance(model, PeftModel):
+        model = PeftModel.from_pretrained(model, adapter, adapter_name=label)
+        _LLM[(name, device)] = (tok, model, ids)
+    elif label not in model.peft_config:
+        model.load_adapter(adapter, adapter_name=label)
+    model.set_adapter(label)
+    model.eval()
+    return tok, model, ids
+
+
+def _prompt_pool(df, label):
+    """Training pool for few-shot/RAG on a NEW lesson: every coded line of the 48 episodes (none is the new
+    lesson, so nothing is filtered), with its bge embedding; plus the new lesson's lines embedded now."""
+    from sentence_transformers import SentenceTransformer
+
+    from lt.embed import load_or_build
+    pool = pd.read_parquet(C.DATASET_PARQUET)
+    Ep, _ = load_or_build(pool, C.WORK, C.EMB)
+    keep = (pool.fold >= 0).to_numpy() & pool[label].notna().to_numpy()
+    pool, Ep = pool[keep].reset_index(drop=True), Ep[keep]
+    new = df.copy()
+    new["episode_id"] = -999_999                                   # not one of the coded episodes
+    new[label] = np.nan
+    En = SentenceTransformer(C.EMB).encode(new.target_text.tolist(), normalize_embeddings=True,
+                                           batch_size=128).astype("float32")
+    cols = sorted(set(pool.columns) & set(new.columns))
+    both = pd.concat([pool[cols], new[cols]], ignore_index=True)
+    return both, np.vstack([Ep, En]), np.arange(len(pool)), np.arange(len(pool), len(both))
+
+
 def text_scores(df, label, b, d, device="cuda:0", log=print):
     cfg = b["text_config"]
     if cfg == "tfidf_lr":
@@ -140,17 +186,13 @@ def text_scores(df, label, b, d, device="cuda:0", log=print):
         m = pickle.load(open(C.FINAL_DIR / label / "text_emb_lr.pkl", "rb"))
         E = SentenceTransformer(m["emb"]).encode(window_strings(df), normalize_embeddings=True, batch_size=128)
         return m["lr"].predict_proba(E)[:, 1]
+    from lt.llm import counter, renderer
+    from lt.prompting import chunked_score
+    from lt.prompts import PromptBuilder
+    from lt.rules import load_rules
+    rules = load_rules(label, allow_draft=b.get("rules_status") == "draft")   # 17 recorded --allow-draft
     if cfg.startswith("lora_rules"):
-        from peft import PeftModel
-
-        from lt.llm import counter, load_llm, renderer
-        from lt.prompting import chunked_score
-        from lt.prompts import PromptBuilder
-        from lt.rules import load_rules
-        tok, model, ids = load_llm(b["llm"], device, C.MAX_GPU_MEM)
-        model = PeftModel.from_pretrained(model, b["adapter"])
-        model.eval()
-        rules = load_rules(label, allow_draft=True)
+        tok, model, ids = _with_adapter(b["llm"], device, label, b["adapter"], log)
         builder = PromptBuilder(rules, renderer(tok), counter(tok), C.MAX_PROMPT_TOKENS,
                                 force_drop=("method_table", "subject_patterns") if b.get("compact_rules") else ())
         ps, pre = [], []
@@ -160,9 +202,25 @@ def text_scores(df, label, b, d, device="cuda:0", log=print):
             pre.append(info["prefix_chars"])
         p, _ = chunked_score(model, tok, ps, ids, C.MAX_PROMPT_TOKENS, 8, df.line_id.to_numpy(), prefix_chars=pre,
                              cache_dir=d / f"lora_{label}", log=log)
-        del model
-        import torch
-        torch.cuda.empty_cache()
+        return p
+    if cfg in ("zeroshot_rules", "fewshot_rules", "rag_rules", "fewshot_rag_rules"):
+        import contextlib
+
+        from lt.ingest import load_episode_map, name_to_episode
+        from lt.prompting import build_fold_prompts
+        tok, model, ids = _llm(b["llm"], device, log)
+        ctx = model.disable_adapter() if hasattr(model, "disable_adapter") and hasattr(model, "peft_config") \
+            else contextlib.nullcontext()
+        both, E, tr, te = _prompt_pool(df, label)
+        builder = PromptBuilder(rules, renderer(tok), counter(tok), C.MAX_PROMPT_TOKENS_INFER,
+                                min_per_class=C.MIN_FEWSHOT_PER_CLASS)
+        ps, infos, _ = build_fold_prompts(both, label, cfg, rules, builder, te, tr,
+                                          name_to_episode(load_episode_map(C.EPISODE_MAP)), E, C.K_PER_CLASS, None,
+                                          C.RAG_MAX_PER_EPISODE)
+        with ctx:
+            p, _ = chunked_score(model, tok, ps, ids, C.MAX_PROMPT_TOKENS_INFER, 8, df.line_id.to_numpy(),
+                                 prefix_chars=[i["prefix_chars"] for i in infos], cache_dir=d / f"{cfg}_{label}",
+                                 log=log)
         return p
     raise ValueError(f"unsupported text config {cfg}")
 
@@ -203,7 +261,7 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
     from lt.video_pose import extract, load
     video = Path(video)
     d = cache_dir(video)
-    info = dict(cache=str(d), video=str(video))
+    info = dict(cache=str(d), video=str(video), offset=float(offset))
     progress("transcript", 0.0, "transcript")
     if sheet is not None:
         lines = lines_from_sheet(sheet)
@@ -216,19 +274,23 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
     if device.startswith("cuda"):
         from lt.llm import limit_gpu_memory
         limit_gpu_memory(device, "6GiB")
+    # same settings as the training videos (incl. the object pass: video_lgbm was trained with obj_* features)
     extract(video, d / "pose", pose_weights or C.POSE_WEIGHTS, fps=C.VIDEO_FPS, imgsz=C.POSE_IMGSZ, device=device,
-            conf=C.POSE_CONF, tracker=C.POSE_TRACKER, part_sec=C.POSE_PART_SEC, max_w=C.POSE_MAX_W, log=log)
+            conf=C.POSE_CONF, tracker=C.POSE_TRACKER, part_sec=C.POSE_PART_SEC, max_w=C.POSE_MAX_W,
+            obj_weights=C.OBJ_WEIGHTS, obj_fps=C.OBJ_FPS, obj_classes=C.OBJECT_CLASSES, log=log)
     progress("gestures", 0.55, "gestures")
-    gf = d / "gestures.parquet"
+    gsha = hashlib.sha256(C.GESTURES_JSON.read_bytes()).hexdigest()[:12]
+    gf = d / f"gestures_{gsha}.parquet"                       # recomputed after gestures.json is tuned
     pose, meta, objs = load(d / "pose", video.stem)
     if gf.exists():
         S = pd.read_parquet(gf)
-        ev = pd.read_parquet(d / "events.parquet")
+        ev = pd.read_parquet(d / f"events_{gsha}.parquet")
     else:
         S, ev, persons = GS.compute(pose, meta, GS.load_config(C.GESTURES_JSON), objs)
         S.to_parquet(gf, index=False)
-        ev.to_parquet(d / "events.parquet", index=False)
+        ev.to_parquet(d / f"events_{gsha}.parquet", index=False)
         persons.to_parquet(d / "persons.parquet", index=False)
+        (d / "overlay.mp4").unlink(missing_ok=True)        # overlay shows the old gesture labels
     progress("features", 0.6, "per-line video features")
     F = line_features(df[["line_id", "start", "end"]], S, offset, C.LINE_PAD_SEC, C.ACTIVITY_WIN_SEC)
     F = df[["line_id"]].merge(F, on="line_id", how="left")
@@ -245,7 +307,8 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         df[f"pred_{lab}"] = (ph >= b["threshold"]).astype(int)
         rules = load_rules(lab, allow_draft=True)
         df[f"cues_{lab}"] = [", ".join(cue_hits(rules, t)) for t in df.text]
-        info[f"{lab}_config"] = dict(text=b["text_config"], video=bool(b.get("use_video")), threshold=b["threshold"])
+        info[f"{lab}_config"] = dict(text=b["text_config"], video=bool(b.get("use_video")), threshold=b["threshold"],
+                                     threshold_source=b.get("threshold_source"), rules_status=b.get("rules_status"))
     df["gestures"] = [gesture_summary(r) for _, r in F.iterrows()]
     df["has_video"] = F.has_video.to_numpy()
     progress("fusion", 1.0, "done")
@@ -288,6 +351,13 @@ def episode_for_video(video):
     return int(hit.episode_id.iloc[0]) if len(hit) else None
 
 
+def _map_offset(episode_id):
+    """Current offset from data/episode_map.csv (not the copy frozen into the dataset at ingest time)."""
+    from lt.ingest import load_episode_map
+    m = load_episode_map(C.EPISODE_MAP).set_index("episode_id")
+    return float(m.loc[episode_id, "offset_sec"]) if episode_id in m.index else 0.0
+
+
 def cv_results(episode_id, configs=("fusion_hmm", "fusion", "lora_rules", "fewshot_rag_rules", "tfidf_lr")):
     """Out-of-fold predictions for a coded training episode (honest: no model saw this episode while training).
     Reads work/ only; returns the same columns as run()."""
@@ -296,7 +366,8 @@ def cv_results(episode_id, configs=("fusion_hmm", "fusion", "lora_rules", "fewsh
     from lt.video_features import gesture_summary
     df = pd.read_parquet(C.DATASET_PARQUET)
     df = df[df.episode_id == episode_id].reset_index(drop=True)
-    info = dict(transcript_source=f"coding sheet, episode {episode_id} (cross-validated predictions)")
+    info = dict(transcript_source=f"coding sheet, episode {episode_id} (cross-validated predictions)",
+                offset=_map_offset(episode_id))
     for lab in C.LABELS:
         for cfg in configs:
             f = C.PREDS / f"{lab}__{cfg}.csv"

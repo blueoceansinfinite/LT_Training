@@ -113,13 +113,44 @@ if "res" not in st.session_state:
 
 df, S, ev, info = st.session_state["res"]
 video = Path(st.session_state["video"])
-off = st.session_state.get("offset", 0.0)
+off = float(info.get("offset", st.session_state.get("offset", 0.0)))   # CV view: offset from episode_map
 df = df.copy()
 df["start"] = df.start.astype(float)
 df["end"] = df.end.fillna(df.start + 5).astype(float)
 has_truth = all(lab in df and df[lab].notna().any() for lab in C.LABELS)
 st.caption(f"{video.name}  |  transcript: {info.get('transcript_source', '')}  |  "
            + "  ".join(f"{LT_NAME[l]}: {info.get(f'{l}_config', {}).get('text', '-')}" for l in C.LABELS))
+
+warn = sorted({f"{LT_NAME[l]}: rule file is a DRAFT" for l in C.LABELS
+               if info.get(f"{l}_config", {}).get("rules_status") == "draft"} |
+              {f"{LT_NAME[l]}: threshold {info[f'{l}_config']['threshold_source']}" for l in C.LABELS
+               if "optimistic" in str(info.get(f"{l}_config", {}).get("threshold_source", ""))})
+if warn:
+    st.warning("  |  ".join(warn))
+
+
+def _sel_time(key, kind):
+    """Time selected in a widget during the PREVIOUS interaction (read before anything is drawn, so the video
+    player below already starts there). Only a changed selection moves the time."""
+    state = st.session_state.get(key)
+    if not state:
+        return None
+    sel = state.get("selection", {}) if isinstance(state, dict) else getattr(state, "selection", {})
+    sig = str(sel)
+    if st.session_state.get(f"_last_{key}") == sig:
+        return None
+    st.session_state[f"_last_{key}"] = sig
+    if kind == "points":
+        pts = sel.get("points", []) if isinstance(sel, dict) else getattr(sel, "points", [])
+        return float(pts[0]["x"]) if pts and pts[0].get("x") is not None else None
+    rows = sel.get("rows", []) if isinstance(sel, dict) else getattr(sel, "rows", [])
+    return float(df.start.iloc[rows[0]]) if rows and rows[0] < len(df) else None
+
+
+for _k, _kind in (("timeline", "points"), ("lines", "rows")):
+    _t = _sel_time(_k, _kind)
+    if _t is not None:
+        st.session_state["t"] = _t
 
 tab_lesson, tab_lines, tab_sum, tab_ins = st.tabs(["Lesson", "Transcript", "Summary", "Insights"])
 
@@ -155,10 +186,13 @@ def timeline(df, ev):
         for g in names:
             sub = e[e.gesture == g]
             c = TEACHER_EV if sub.actor.iloc[0] == "teacher" else STUDENT_EV
-            fig.add_trace(go.Bar(x=(sub.end - sub.start), base=sub.start, y=[g] * len(sub), orientation="h",
-                                 marker=dict(color=c), name=g, showlegend=False,
-                                 hovertemplate=f"{g}<br>%{{base:.0f}}s, %{{x:.0f}}s long<extra></extra>"),
-                          row=n, col=1)
+            xs, ys = [], []
+            for a, b in zip(sub.start, sub.end):
+                xs += [a, b, None]
+                ys += [g, g, None]
+            fig.add_trace(go.Scatter(x=xs, y=ys, mode="lines+markers", line=dict(color=c, width=9),
+                                     marker=dict(size=4, color=c), name=g, showlegend=False,
+                                     hovertemplate=f"{g}<br>%{{x:.0f}}s<extra></extra>"), row=n, col=1)
     fig.update_layout(height=170 * len(C.LABELS) + 260, margin=dict(l=10, r=10, t=30, b=10), showlegend=False,
                       plot_bgcolor="#FFFFFF", paper_bgcolor="#FFFFFF", bargap=0.25, clickmode="event+select")
     fig.update_xaxes(showgrid=True, gridcolor="#E6ECF5", tickformat=None)
@@ -181,14 +215,8 @@ def _segments(df, col):
 with tab_lesson:
     left, right = st.columns([5, 7])
     with right:
-        sel = st.plotly_chart(timeline(df, ev), width="stretch", on_select="rerun",
-                              selection_mode="points", key="timeline")
-        pts = (sel or {}).get("selection", {}).get("points", []) if isinstance(sel, dict) else \
-            getattr(getattr(sel, "selection", None), "points", [])
-        if pts:
-            x = pts[0].get("x") if isinstance(pts[0], dict) else None
-            if x is not None:
-                st.session_state["t"] = float(x)
+        st.plotly_chart(timeline(df, ev), width="stretch", on_select="rerun", selection_mode="points",
+                        key="timeline")
         st.caption("Click a point on any track to jump the video there. Shaded = predicted segments; dark bar = "
                    "human code (when available); dotted line = threshold.")
     with left:
@@ -245,18 +273,19 @@ with tab_lines:
     cfg = {C.SHORT[l]: st.column_config.ProgressColumn(C.SHORT[l], min_value=0.0, max_value=1.0, format="%.2f")
            for l in C.LABELS}
     cfg["text"] = st.column_config.TextColumn("text", width="large")
-    pick = st.dataframe(show, width="stretch", height=520, hide_index=True, column_config=cfg,
+    st.dataframe(show, width="stretch", height=520, hide_index=True, column_config=cfg,
                         on_select="rerun", selection_mode="single-row", key="lines")
-    rows = pick.selection.rows if hasattr(pick, "selection") else []
-    if rows:
+    _st = st.session_state.get("lines")
+    _sel = (_st.get("selection", {}) if isinstance(_st, dict) else getattr(_st, "selection", {})) if _st else {}
+    rows = _sel.get("rows", []) if isinstance(_sel, dict) else getattr(_sel, "rows", [])
+    if rows and rows[0] < len(df):
         r = df.iloc[rows[0]]
-        st.session_state["t"] = float(r.start)
         st.markdown(f"**{mmss(r.start)}  {r.speaker}:** " + highlight(str(r.text), ", ".join(
             str(r[f"cues_{l}"]) for l in C.LABELS if r[f"cues_{l}"])))
         for l in C.LABELS:
             if r[f"cues_{l}"]:
                 st.caption(f"{LT_NAME[l]} rules: {r[f'cues_{l}']}")
-        st.caption("The Lesson tab's video now starts at this line.")
+        st.caption("The Lesson tab's video starts at this line.")
 
 # ------------------------------------------------------------------ summary
 with tab_sum:
@@ -266,7 +295,7 @@ with tab_sum:
         pr = df[f"pred_{lab}"].fillna(0).to_numpy() > 0
         segs = _segments(df, f"pred_{lab}")
         r = dict(theory=LT_NAME[lab], **{"% of lesson time": 100 * dur[pr].sum() / max(dur.sum(), 1e-9),
-                                          "segments": len(segs), "transitions into": len(segs),
+                                          "segments": len(segs), "transitions (on/off)": int(np.abs(np.diff(pr.astype(int))).sum()),
                                           "longest stretch": mmss(max([b - a for a, b in segs], default=0))})
         if has_truth:
             r["% of time (human codes)"] = 100 * dur[df[lab].fillna(0).to_numpy() > 0].sum() / max(dur.sum(), 1e-9)
@@ -321,7 +350,10 @@ with tab_ins:
 
 # ------------------------------------------------------------------ export
 st.sidebar.divider()
-xl = infer.cache_dir(video) / f"{video.stem}_LT_predictions.xlsx"
-infer.export_xlsx(df, xl)
-st.sidebar.download_button("Download predictions (.xlsx, coding-sheet layout)", xl.read_bytes(), file_name=xl.name,
-                           width="stretch")
+if st.session_state.get("_xl_for") is not st.session_state["res"]:      # build once per result, not every rerun
+    import io
+    buf = io.BytesIO()
+    infer.export_xlsx(df, buf)
+    st.session_state["_xl"], st.session_state["_xl_for"] = buf.getvalue(), st.session_state["res"]
+st.sidebar.download_button("Download predictions (.xlsx, coding-sheet layout)", st.session_state["_xl"],
+                           file_name=f"{video.stem}_LT_predictions.xlsx", width="stretch")

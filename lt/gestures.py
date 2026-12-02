@@ -249,7 +249,8 @@ def _rolling(v, n):
 def compute(pose, meta, G, objects=None, override=None):
     """-> (per_second DataFrame, events DataFrame, persons DataFrame). Times are VIDEO seconds."""
     fps, W, H = float(meta["fps"]), float(meta["W"]), float(meta["H"])
-    n_frames = int(meta["n_frames"])
+    # ffmpeg's fps filter can emit a frame or two past floor(duration * fps): size the grid from the data too
+    n_frames = max(int(meta["n_frames"]), int(pose.frame.max()) + 1 if len(pose) else 0)
     nmin = lambda s: max(1, int(np.ceil(s * fps - 1e-9)))     # noqa: E731
     p = pose[pose.conf >= G["min_person_conf"]].copy()
     p["row"] = p.index
