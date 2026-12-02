@@ -17,7 +17,8 @@ from lt.report import md_table
 from lt.rules import cue_hits, load_rules
 
 ABLATION = ["tfidf_lr", "emb_lr", "zeroshot_rules", "zeroshot_rules_mined", "fewshot_rules", "fewshot_rules_mined",
-            "rag_rules", "rag_rules_mined", "fewshot_rag_rules", "fewshot_rag_rules_mined", "lora_rules"]
+            "rag_rules", "rag_rules_mined", "fewshot_rag_rules", "fewshot_rag_rules_mined", "lora_rules",
+            "lora_rules_compact", "video_rules", "video_lgbm", "fusion", "fusion_roll", "fusion_hmm"]
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episodes)")
@@ -28,10 +29,10 @@ a = ap.parse_args()
 df = load_dataset()
 info = df.set_index("line_id")
 res, per_ep = [], []
-files = sorted(Path(a.preds_dir).glob("*__*.csv"))
+files = sorted(p for p in Path(a.preds_dir).glob("*__*.csv") if not p.name.endswith(".oof.csv"))
 for path in files:
     label, cfg = path.stem.split("__")
-    if "_limit" in cfg:
+    if "_limit" in cfg or "." in cfg:
         continue                                         # smoke/partial runs never enter the table
     d = pd.read_csv(path)
     d["episode_id"] = d.line_id.map(info.episode_id)
@@ -56,8 +57,14 @@ cols = ["config", "n", "prevalence", "F1", "F1_lo", "F1_hi", "precision", "recal
         "ROC_AUC", "PR_AUC", "PR_AUC_lo", "PR_AUC_hi", "F1_fold_sd", "seg_F1", "folds_without_positives"]
 out = ["# Results (cross-validated, episode-grouped folds)", "",
        f"Thresholds for fold k tuned on the other folds only. 95% CIs: episode-clustered bootstrap (B={a.B}). "
-       "Segment F1: activity segments (runs) matched at >= 50% overlap. Human inter-coder kappa: not available yet "
-       "(scripts/23_intercoder_kappa.py, later milestone).", ""]
+       "Segment F1: activity segments (runs) matched at >= 50% overlap. Video configs (video_*) are scored on the "
+       "lines with video coverage only (see n). fusion_* = stacker on out-of-fold text + video predictions "
+       "(scripts/20_fusion.py); _roll / _hmm = temporal smoothing.", ""]
+IC = C.WORK / "intercoder.csv"
+ic = pd.read_csv(IC).set_index("label") if IC.exists() else None
+out += [("Human inter-coder kappa (ceiling): " + ", ".join(f"{l} {ic.loc[l, 'kappa_line']:.3f}" for l in ic.index)
+         if ic is not None else "Human inter-coder kappa: not available (run scripts/23_intercoder_kappa.py with two "
+         "coders' sheets)."), ""]
 for lab in C.LABELS:
     r = R[R.label == lab]
     if len(r):
@@ -75,6 +82,9 @@ try:
         cfgs = [c for c in R[R.label == lab].config]
         fig, ax = plt.subplots(figsize=(1.2 * len(cfgs) + 2, 4))
         ax.boxplot([p[p.config == c].kappa for c in cfgs])
+        if ic is not None and lab in ic.index:
+            ax.axhline(ic.loc[lab, "kappa_line"], color="#F2542D", ls="--", lw=1.2, label="human inter-coder kappa")
+            ax.legend(loc="lower right", fontsize=8)
         ax.set_xticks(range(1, len(cfgs) + 1), cfgs)
         ax.set_ylabel("per-episode kappa")
         ax.set_title(lab)
@@ -86,6 +96,16 @@ except ImportError:
     pass
 
 # error analysis for the best config per LT (by PR-AUC)
+VF = pd.read_parquet(C.VIDEO_FEATURES).set_index("line_id") if C.VIDEO_FEATURES.exists() else None
+
+
+def gsum(line_id):
+    from lt.video_features import gesture_summary
+    if VF is None:
+        return "(video features not built: scripts/15_video_features.py)"
+    return gesture_summary(VF.loc[line_id]) if line_id in VF.index and VF.loc[line_id, "has_video"] else "(no video)"
+
+
 for lab in C.LABELS:
     r = R[R.label == lab].dropna(subset=["PR_AUC"])
     if r.empty:
@@ -108,7 +128,7 @@ for lab in C.LABELS:
                              target=fmt_line(ln.speaker, ln.text, ln.annotation),
                              context_after="\n".join(fmt_line(c["speaker"], c["text"], c["annotation"]) for c in list(ln.ctx_after)),
                              rules_fired=", ".join(cue_hits(rules, ln.text)) if rules else "",
-                             gesture_summary="(video stage not built yet)", reviewer_comment=""))
+                             gesture_summary=gsum(t.line_id), reviewer_comment=""))
         sheets[kind] = pd.DataFrame(rows)
     xl = C.REPORTS / f"errors_{lab}__{best}.xlsx"
     with pd.ExcelWriter(xl) as w:

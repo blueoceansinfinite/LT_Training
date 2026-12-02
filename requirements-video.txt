@@ -1,12 +1,13 @@
-# Later milestones (video, alignment, fusion, dashboard). Install only when M1/M5+ start.
+# Video, alignment, fusion, dashboard (M1, M5-M8).
 # ultralytics pulls torchvision: install a CUDA torchvision matching your torch FIRST, from the same PyTorch index:
 #   pip install torchvision --index-url https://download.pytorch.org/whl/cu128
-ultralytics
-opencv-python
-lightgbm
-shap
-rapidfuzz
-faster-whisper
-streamlit
+# then: pip install -r requirements-video.txt
+# System: ffmpeg + ffprobe on PATH (Windows: winget install Gyan.FFmpeg, then open a new terminal).
+ultralytics            # YOLO11-pose + ByteTrack (tested 8.4)
+opencv-python          # drawing QA overlays
+lightgbm               # video models (SHAP via pred_contrib, no shap package needed)
+rapidfuzz              # transcript <-> ASR matching
+faster-whisper         # alignment ASR / dashboard transcription. CUDA needs cuBLAS 12 + cuDNN 9:
+                       #   pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"   (or run 01b with --device cpu)
+streamlit>=1.50        # dashboard (width="stretch", on_select)
 plotly
-# system: ffmpeg

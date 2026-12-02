@@ -111,3 +111,36 @@ POSE_WEIGHTS = "yolo11m-pose.pt"
 POSE_IMGSZ = 1280
 LINE_PAD_SEC = 1
 ACTIVITY_WIN_SEC = 30
+
+# ---------- A/V alignment (M1) ----------
+ALIGN_DIR = WORK / "align"
+ASR_MODEL = "large-v3"           # faster-whisper
+ALIGN_WINDOW_SEC = 300           # three windows per video (start / middle / end)
+ALIGN_MIN_RATIO = 80             # rapidfuzz token_set_ratio threshold (brief)
+ALIGN_MIN_WORDS = 4              # GUESS - tune: shorter lines match anything
+ALIGN_FLAG_OFFSET = 2.0          # flag |offset| > 2 s
+ALIGN_FLAG_DRIFT = 1.0           # flag drift > 1 s per 10 min
+ALIGN_MIN_MATCHES = 10
+ALIGN_N_CLIPS = 5                # 10-s subtitle clips per episode for eyeballing
+# offset convention everywhere: video_time = transcript_time + offset_sec
+
+# ---------- pose / gestures (M5) ----------
+POSE_DIR = WORK / "pose"
+GESTURE_DIR = WORK / "gestures"
+POSE_CONF = 0.25                 # GUESS - tune: person detection threshold
+POSE_TRACKER = "bytetrack.yaml"
+POSE_PART_SEC = 300              # checkpoint: one parquet part per 5 min of video
+POSE_MAX_W = 1280                # ffmpeg downscales frames to this width before YOLO (imgsz is 1280 anyway)
+OBJ_WEIGHTS = "yolo11m.pt"       # optional COCO object pass
+OBJ_FPS = 0.5
+OBJECT_CLASSES = {39: "bottle", 56: "chair", 63: "laptop", 67: "cell_phone", 73: "book"}
+GESTURES_JSON = _p("LT_GESTURES_JSON", ROOT / "rules" / "gestures.json")   # read like the rule JSONs
+TEACHER_ROI = DATA_DIR / "teacher_roi.csv"   # optional manual teacher pick: video_id,t,x,y (x,y in 0-1)
+VIDEO_FEATURES = WORK / "video_features.parquet"
+
+# ---------- fusion / final models / dashboard (M7-M8) ----------
+HMM_MIN_PROB = 1e-4
+ROLL_LINES = 2                   # rolling mean over +-2 lines
+FINAL_DIR = WORK / "final"       # models trained on all 48 episodes (dashboard only, never evaluated)
+INFER_DIR = WORK / "infer"       # dashboard cache, one folder per video hash
+TRANSCRIBE_MODULE = os.environ.get("LT_TRANSCRIBE_PY", "")   # path to the existing transcribe.py (optional)

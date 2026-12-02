@@ -1,0 +1,11 @@
+[server]
+maxUploadSize = 4096
+headless = true
+
+[theme]
+base = "light"
+primaryColor = "#2D7DD2"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#EEF3FA"
+textColor = "#14213D"
+font = "sans serif"

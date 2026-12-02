@@ -19,17 +19,24 @@ a = ap.parse_args()
 
 def show():
     print(f"\n===== LT study status  {time.strftime('%Y-%m-%d %H:%M:%S')}  (work = {C.WORK}) =====")
-    steps = [("ingest", C.LINES_PARQUET), ("dataset", C.DATASET_PARQUET), ("mining", C.WORK / "mining"),
-             ("embeddings", C.WORK / "emb.npz"), ("smoke report", C.REPORTS / "smoke.md"),
-             ("results", C.REPORTS / "results.md")]
+    steps = [("ingest", C.LINES_PARQUET), ("dataset", C.DATASET_PARQUET), ("alignment", C.ALIGN_DIR / "suggested_offsets.csv"),
+             ("mining", C.WORK / "mining"), ("embeddings", C.WORK / "emb.npz"), ("smoke report", C.REPORTS / "smoke.md"),
+             ("video feats", C.VIDEO_FEATURES), ("fusion", C.WORK / "fusion_choice.json"),
+             ("final models", C.FINAL_DIR), ("results", C.REPORTS / "results.md")]
     for name, p in steps:
         print(f"  {name:13s} {'done' if p.exists() else '-'}")
     if (C.REPORTS / "smoke.md").exists():
         print("  smoke test:", (C.REPORTS / "smoke.md").read_text(encoding="utf-8").splitlines()[0].replace("# ", ""))
+    if C.POSE_DIR.exists():
+        n_p = len(list(C.POSE_DIR.glob("*.meta.json")))
+        n_g = len(list(C.GESTURE_DIR.glob("*.gmeta.json"))) if C.GESTURE_DIR.exists() else 0
+        part = [d.name for d in C.POSE_DIR.glob("*.parts")]
+        print(f"  pose          {n_p} videos done" + (f", in progress: {', '.join(part)}" if part else "")
+              + f"; gestures {n_g}")
     # predictions: folds done per LT x config
     rows = []
     for f in sorted(C.PREDS.glob("*__*.csv")) if C.PREDS.exists() else []:
-        if f.name.endswith(".oof.csv"):
+        if ".oof" in f.name:
             continue
         lab, cfg = f.stem.split("__")
         d = pd.read_csv(f, usecols=["fold"])

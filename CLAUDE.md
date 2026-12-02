@@ -33,14 +33,14 @@ grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked
 | M | deliverable | status |
 |---|---|---|
 | M0 | nvidia-smi report; ingest + episode detection + `work/reports/ingest.md`; episode map confirmed | code + tests done; **not yet run on real sheet** |
-| M1 | A/V alignment check, offsets confirmed | — |
+| M1 | A/V alignment check, offsets confirmed | code + tests (`01b`); not run on real videos |
 | M2 | rule schema + loader, prompt builder, text mining, cue-suggestion sheets; JSONs approved | code + tests done; JSONs still draft |
 | M3 | baselines + prompting + fixed LoRA; smoke test green | code done; GPU paths unexecuted (no CUDA on Mac) |
-| M4 | full text runs + evaluation (`results.md`) | — |
-| M5 | pose + gesture detectors + QA overlays | — |
-| M6 | video mining + visual-cue evidence + video models | — |
-| M7 | fusion + smoothing + inter-coder kappa | — |
-| M8 | dashboard | — |
+| M4 | full text runs + evaluation (`results.md`) | fold 0 run on GPU box (LoRA best); other folds pending |
+| M5 | pose + gesture detectors + QA overlays | code + tests; checked on a real 5-min slice (CPU); `gestures.json` GUESSES await user tuning |
+| M6 | video mining + visual-cue evidence + video models | code + tests (synthetic) |
+| M7 | fusion + smoothing + inter-coder kappa | code + tests (synthetic) |
+| M8 | dashboard | `dashboard/app.py`; data path tested |
 
 One milestone at a time; at the end of each: run all tests, show real outputs, list open issues,
 update this file, commit, stop.
@@ -51,6 +51,8 @@ pytest -q                      # all tests (~80 s; tiny-model GPU-path tests ski
 pytest -q tests/test_ingest.py # ingest parsers only
 python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
 python scripts/status.py --watch 60   # progress of every stage; all GPU jobs resume when rerun
+.\run_video.ps1 [-Go]          # video -> fusion -> final models -> evaluation (HANDOFF.md section 9)
+streamlit run dashboard/app.py
 ```
 
 ## Machines
@@ -67,3 +69,6 @@ python scripts/status.py --watch 60   # progress of every stage; all GPU jobs re
 - transformers pinned <5.40 (prefix-cache scoring passes `past_key_values`); tested with 5.24.1, torch 2.11, peft 0.22.
 - MAX_PROMPT_TOKENS raised from brief's 1536 (rules alone ~1.6k tokens): 2048 LoRA / 3072 inference — confirm in smoke test.
 - Folds: greedy, CON episodes spread first (`lt/folds.py`), not StratifiedGroupKFold.
+- Offsets: video_time = transcript_time + offset_sec, applied at feature time (15), so pose never reruns for new offsets.
+- YOLO is pretrained (not fine-tuned); gestures = rules on keypoints (`rules/gestures.json`, code never writes it).
+  Camera is at the back: students seen from behind, so detectors compare each person with their own baseline.

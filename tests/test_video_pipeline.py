@@ -1,0 +1,110 @@
+"""End-to-end CPU chain for the video side on a synthetic sheet + synthetic pose caches (no YOLO):
+00 -> 01 -> 04 (tfidf) -> [pose caches] -> 11 -> 12 (sheets) -> 15 -> 13 -> 14 -> 16 -> 20 -> 17 -> 21, then the
+dashboard's data path (cv_results + final-bundle fusion)."""
+import json
+import os
+import shutil
+
+import pandas as pd
+import pytest
+
+from tests.test_pipeline_cpu import run, synthetic_sheet
+from tests.test_video import synthetic_pose
+
+pytest.importorskip("lightgbm")
+
+
+def test_video_fusion_chain(tmp_path):
+    x = tmp_path / "sheet.xlsx"
+    synthetic_sheet(x)
+    work = tmp_path / "work"
+    env = dict(os.environ, LT_WORK=str(work), LT_EXCEL=str(x), LT_EPISODE_MAP=str(tmp_path / "map.csv"),
+               LT_VIDEO_DIR=str(tmp_path / "videos"), LT_RULES_DIR=str(tmp_path / "rules"))
+    run("00_ingest.py", env, ok=(2,))
+    m = pd.read_csv(tmp_path / "map.csv")
+    m["episode_name"] = [f"rec_{e}" for e in m.episode_id]
+    m.to_csv(tmp_path / "map.csv", index=False)
+    run("00_ingest.py", env)
+    run("01_build_dataset.py", env)
+    run("04_run_baselines.py", env, "--config", "tfidf_lr")
+    # synthetic pose caches, one per episode video (video_file = <id>.mp4)
+    (work / "pose").mkdir(parents=True)
+    for e in m.episode_id:
+        pose, meta = synthetic_pose(sec=320)
+        pose["W"], pose["H"] = 1280, 720
+        pose.to_parquet(work / "pose" / f"{e}.parquet", index=False)
+        (work / "pose" / f"{e}.meta.json").write_text(json.dumps(dict(meta, video=str(tmp_path / "videos" / f"{e}.mp4"))))
+    r = run("11_gesture_events.py", env)
+    assert (work / "gestures" / "1.parquet").exists() and "facing_board" in r.stdout
+    r = run("15_video_features.py", env)
+    F = pd.read_parquet(work / "video_features.parquet")
+    assert len(F) == 480 and F.has_video.all()
+    run("13_mine_video.py", env, "--B", "20")
+    assert (work / "mining" / "video_constructivism.csv").exists()
+    assert "P(CON=1 | group_cluster)" in (work / "reports" / "video_mining.md").read_text()
+    run("14_visual_evidence.py", env, "--B", "20")
+    ev = pd.read_excel(tmp_path / "rules" / "review" / "constructivism_visual_evidence.xlsx")
+    assert "CON-V1" in set(ev.id) and "reviewer_decision" in ev
+    run("16_train_video.py", env)
+    for cfg in ("video_rules", "video_lgbm"):
+        p = pd.read_csv(work / "preds" / f"cognitivism__{cfg}.csv")
+        assert len(p) == 480 and p.p.between(0, 1).all()
+    r = run("20_fusion.py", env)
+    assert "text=tfidf_lr" in r.stdout
+    for cfg in ("fusion", "fusion_roll", "fusion_hmm"):
+        p = pd.read_csv(work / "preds" / f"behaviourism__{cfg}.csv")
+        assert len(p) == 480 and p.fold.nunique() == 6
+    run("17_train_final.py", env)
+    b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
+    assert b["text_config"] == "tfidf_lr" and b["use_video"] and b["threshold_source"] == "OOF fusion_hmm"
+    run("21_evaluate.py", env, "--B", "20")
+    res = pd.read_csv(work / "results.csv")
+    assert {"video_lgbm", "fusion", "fusion_hmm"} <= set(res.config)
+    # a stale .oof.csv must never be read back as a config
+    assert not any("." in c for c in res.config)
+    run("21_evaluate.py", env, "--B", "20")
+    assert set(pd.read_csv(work / "results.csv").config) == set(res.config)
+
+    # dashboard data path, in-process with this work dir
+    import importlib
+    import sys
+    old = {k: os.environ.get(k) for k in ("LT_WORK", "LT_EPISODE_MAP", "LT_VIDEO_DIR")}
+    os.environ.update(LT_WORK=str(work), LT_EPISODE_MAP=str(tmp_path / "map.csv"), LT_VIDEO_DIR=str(tmp_path / "videos"))
+    try:
+        import config
+        importlib.reload(config)
+        for mod in [k for k in sys.modules if k.startswith("lt.")]:
+            importlib.reload(sys.modules[mod])
+        from lt import infer
+        df, S, evs, info = infer.cv_results(3)
+        assert len(df) == 40 and df.p_cognitivism.between(0, 1).all() and "fusion_hmm" in info["cognitivism_config"]["text"]
+        assert S is not None and len(evs)
+        # final-bundle path on a 'new' lesson (pose already cached -> run() skips YOLO)
+        (tmp_path / "videos").mkdir()
+        vid = tmp_path / "videos" / "new_lesson.mp4"
+        vid.write_bytes(b"not really a video, only hashed")
+        d = infer.cache_dir(vid)
+        (d / "pose").mkdir()
+        shutil.copy(work / "pose" / "3.parquet", d / "pose" / "new_lesson.parquet")
+        meta = json.loads((work / "pose" / "3.meta.json").read_text())
+        (d / "pose" / "new_lesson.meta.json").write_text(json.dumps(meta))
+        lines = pd.read_parquet(work / "lines.parquet")
+        lines = lines[lines.episode_id == 3].drop(columns=["behaviourism", "cognitivism", "constructivism"])
+        sheet = tmp_path / "t.xlsx"
+        pd.DataFrame({"Global encoding": lines.global_encoding, "Speaker": lines.speaker, "Transcript": lines.text,
+                      "Time stamp": [f"0:{int(s) // 60:02d}:{int(s) % 60:02d}" for s in lines.start]}).to_csv(
+            d / "transcript.csv", index=False)
+        out, S2, ev2, info2 = infer.run(vid, None, 0.0, None, "cpu")
+        assert len(out) == len(lines) and out.p_constructivism.between(0, 1).all()
+        assert {"pred_behaviourism", "cues_cognitivism", "gestures"} <= set(out.columns)
+        xl = infer.export_xlsx(out, tmp_path / "pred.xlsx")
+        assert pd.read_excel(xl).shape[0] == len(lines)
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        importlib.reload(config)
+        for mod in [k for k in sys.modules if k.startswith("lt.")]:
+            importlib.reload(sys.modules[mod])
