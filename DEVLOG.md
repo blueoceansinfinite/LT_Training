@@ -137,3 +137,31 @@ The run finished without errors, but parts of the `results.md` table were mislea
     unaffected). Candidate fix: extend the grid downwards (or search on quantiles of p). Decide after LoRA.
   - CON thresholds swing from 0.05 to 0.95 between folds, which means CON F1 is unstable (the bootstrap CI includes 0).
 - Next: LoRA folds 1–5 started 18:48 (`behaviourism fold 1`: val episode 48, 131 lines, 58 positives). The settings guard passed.
+
+### 2026-12-01 18:48 – 2026-12-04 02:56 — Step B: LoRA folds 1–5 (3 theories) + evaluation
+- Did: `06_lora_finetune.py --label <LT> --fold <F> --max_train 6000 --allow-draft` for folds 1–5, then `21_evaluate.py`
+  (last predictions written 2026-12-04 02:54, `results.csv` 02:56). The settings guard passed: all 18 fold entries in
+  `work/preds/*__lora_rules.meta.json` have n_train 6000, lr 1e-4, bs 1 × accum 32, 1 epoch, 188 steps, r 16 / alpha 32,
+  max_prompt_tokens 2048, and one rule SHA per theory (BEH d7752ab8, COG 6862a962, CON 95b919a3). split_mismatch 0 everywhere.
+- Cost (from the meta files, folds 1–5): training 18.4 h BEH, 18.9 h COG, 15.8 h CON (53.2 h total; 57–75 s/step),
+  scoring 1.2 h in total (about 4.5 min per fold), peak GPU 11.9–12.3 GiB.
+- Result (`work/results.csv`, all 6 folds, n=19,088; thresholds tuned on the other folds):
+
+  | theory | config | F1 [95% CI] | kappa | ROC-AUC | PR-AUC [95% CI] | seg F1 |
+  |---|---|---|---|---|---|---|
+  | behaviourism | lora_rules | 0.638 [0.573, 0.692] | 0.287 | 0.743 | 0.732 [0.672, 0.784] | 0.561 |
+  | behaviourism | tfidf_lr (best baseline by PR-AUC) | 0.615 | 0.066 | 0.658 | 0.606 | 0.563 |
+  | cognitivism | lora_rules | 0.906 [0.882, 0.926] | 0.557 | 0.862 | 0.932 [0.888, 0.964] | 0.749 |
+  | cognitivism | emb_lr (best baseline by PR-AUC) | 0.882 | 0.344 | 0.801 | 0.912 | 0.682 |
+  | constructivism | lora_rules | 0.120 [0.000, 0.193] | 0.109 | 0.703 | 0.106 [0.021, 0.167] | 0.078 |
+  | constructivism | fewshot_rules (best prompting by PR-AUC) | 0.163 | 0.157 | 0.772 | 0.085 | 0.223 |
+
+  LoRA is the best config by PR-AUC for all three theories and the best by ROC-AUC for BEH and COG. For CON, the prompting
+  configs have higher ROC-AUC (0.73–0.78 vs 0.70) and F1/kappa; every CON CI is wide, and folds 4 and 5 have no CON positives.
+- Observations (no action yet):
+  - CON LoRA never used validation selection: in all 6 folds the validation episode (37, or 3 in fold 4) has no CON
+    positives, so `best_val_loss` stays inf and the final adapter is kept (`adapter_used: final`; by design, `06` line 97).
+  - COG training prompts were trimmed to fit 2048 tokens in every fold (10–25 of 6,000 per fold); BEH and CON: 0.
+  - LoRA thresholds are no longer stuck at the grid floor (BEH 0.225–0.45, COG 0.4–0.45); CON still swings 0.075–0.8.
+- Next: video side (HANDOFF §9), starting with alignment (01b). Fusion: let `20_fusion.py` auto-pick the text config;
+  `fewshot_rag_rules` and the `_mined` variants are skipped for now (user decision 2026-12-04).
