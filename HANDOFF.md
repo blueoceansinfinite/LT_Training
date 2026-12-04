@@ -9,8 +9,10 @@ Read this file first, then `CLAUDE.md` (non-negotiables) and `CLAUDE_CODE_BRIEF.
   ingest (00) -> dataset/folds (01) -> text mining (02) -> cue-review sheets (03/03b) -> embeddings (03c)
   -> baselines (04) -> Qwen prompting: zeroshot/fewshot/rag (05) -> QLoRA per LT per fold (06)
   -> smoke-test gate (07) -> evaluation (21). `scripts/status.py` shows progress. `22` is a stub (parked).
-- Not built yet (later milestones): A/V alignment (M1), video pipeline (M5-M6), fusion (M7), dashboard (M8).
-- 135 pytest tests. They include the GPU code paths run on CPU with a tiny random Qwen2 model
+- Video side + fusion + dashboard (M1, M5-M8), see section 9: alignment (01b), YOLO-pose (10), gestures (11),
+  QA overlays (12), video mining/evidence (13/14), per-line features (15), video models (16), final models (17),
+  fusion + smoothing (20), inter-coder kappa (23), `dashboard/app.py`.
+- 184 pytest tests (1 skipped: origin/main name-valued Episode column, not adopted). They include the GPU code paths run on CPU with a tiny random Qwen2 model
   (scoring, shared-prefix KV cache, 05, 06 train/crash/resume/score, 07).
 
 ## 2. What has NOT been verified (your first job)
@@ -137,3 +139,37 @@ first. No invented numbers in reports. If the brief looks wrong given the real d
 - Is the vignette (49th "episode" in the derived sheet) excluded from the 48?
 - How to handle CON's rarity (folds without positives; validation episodes without positives).
 - `rules/*.json` `open_questions_for_reviewer` (day-to-day examples, exam tips, student at the board, MK vs BEH).
+
+## 9. Video, fusion and dashboard (M1, M5-M8)
+
+Setup once (already done in the GPU box's `.venv`: torch 2.11.0+cu128, torchvision 0.26.0+cu128):
+`pip install torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128` (pinned to match torch 2.11;
+an unpinned torchvision can replace the CUDA torch), then `pip install -r requirements-video.txt`, and ffmpeg on PATH
+(`winget install Gyan.FFmpeg`, new terminal). Afterwards confirm `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`
+still prints `2.11.0+cu128 True`.
+Check: `ffmpeg -version`, `python -c "import ultralytics, lightgbm, streamlit, faster_whisper"`.
+
+Timeline from YOUR measurements: `python scripts/estimate_runtime.py` (hours left per config from finished folds).
+
+Never `git pull`/merge into the folder while a job runs. If 01b (alignment) is running, let it finish (results are
+saved after every episode), then continue with `.\run_video.ps1 -SkipAlign`. ASR caches (`work/align/asr/*.json`) stay valid.
+
+Order (`.\run_video.ps1` runs steps 1-2 and stops; `.\run_video.ps1 -Go` runs everything). **Never run pose while LoRA trains.**
+
+| step | command | what to check |
+|---|---|---|
+| 1 | `01b_align_check.py` | `work/reports/align.md`: offset per episode, flagged ones; watch a few `work/align/clips/*.mp4`. Copy confirmed offsets into `data/episode_map.csv` yourself (the script never edits it). If faster-whisper fails on CUDA (cuDNN/cuBLAS): `pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"` or `--device cpu --compute_type int8 --asr_model small`. |
+| 2 | `10_pose_extract.py --smoke 60` | frames/s, peak GPU memory, projected hours for all 48 videos. **STOP: user approves.** |
+| 3 | `10_pose_extract.py` | resumable (part every 5 min of footage). Progress: `status.py --watch 60`, `work/logs/pose.log`. Try `--hwaccel cuda` if decoding is the bottleneck. |
+| 4 | `11_gesture_events.py`, `12_qa_overlays.py` | `work/reports/gestures.md`; `work/qa/clips/*.mp4` + `work/qa/contact_*.jpg`. The USER tunes `rules/gestures.json` (all thresholds are GUESSES), then rerun 11 (it notices the changed file). Teacher wrong in a video: add `data/teacher_roi.csv` (`video_id,t,x,y`, x/y in 0-1). |
+| 5 | `15_video_features.py`, `13_mine_video.py`, `14_visual_evidence.py` | `work/reports/video_mining.md` (incl. P(CON=1 / group_cluster)); `rules/review/<LT>_visual_evidence.xlsx` for the user to vet. |
+| 6 | `16_train_video.py [--allow-draft]` | `work/preds/<LT>__video_rules.csv`, `__video_lgbm.csv`, SHAP in `work/reports/video_shap_*`. Refuses draft rule files unless `--allow-draft`. |
+| 7 | `20_fusion.py [--extra_text fewshot_rag_rules]` | needs a text config that covers ALL 6 folds (auto-picks the best one, e.g. tfidf_lr/emb_lr if LoRA only has fold 0). Adds fusion, fusion_roll, fusion_hmm; with `--extra_text` also fusion_multi* (two text sources, e.g. LoRA + fewshot+RAG). |
+| 8 | `17_train_final.py --allow-draft [--text_config lora_rules / fewshot_rag_rules]` | frozen models in `work/final/<LT>/` for the dashboard (lora_rules = fold-0 adapter; fewshot_rag_rules = base Qwen + retrieval from all 48 episodes). Threshold source recorded in bundle.json. |
+| 9 | `21_evaluate.py` | full ablation table incl. video and fusion rows. |
+| 10 | `streamlit run dashboard/app.py` | pick a video, Run. Training episodes default to cross-validated predictions. |
+
+Verified on the Mac (CPU): pose + tracking + gestures + QA on a real 5-minute slice of `20220817 Math 12A`
+(camera at the back; teacher found and stitched, writing-on-board detector 20/20 correct on its contact sheet);
+the whole 11->21 chain + dashboard data path on synthetic data (tests). NOT verified: CUDA speed of pose,
+faster-whisper on Windows, real offsets, every other classroom's camera angle.

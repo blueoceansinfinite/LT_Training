@@ -10,7 +10,7 @@ from lt.mining_text import top_cues
 from lt.prompts import Example, PromptBuilder, mined_text, select_fewshot
 from lt.retrieval import retrieve
 
-CONFIGS = ("zeroshot_rules", "fewshot_rules", "rag_rules")
+CONFIGS = ("zeroshot_rules", "fewshot_rules", "rag_rules", "fewshot_rag_rules")
 import os  # noqa: E402
 
 CHUNK = int(os.environ.get("LT_SCORE_CHUNK", 512))   # lines per saved scoring chunk (a crash loses at most one chunk)
@@ -75,22 +75,31 @@ def build_fold_prompts(df, label, config, rules, builder, te, tr, name2ep, E=Non
     rows = list(df.itertuples(index=False))
     test_eps = set(df.episode_id.iloc[te].tolist())
     extra = {}
-    if config == "fewshot_rules":
+    import config as C
+    if config in ("fewshot_rules", "fewshot_rag_rules"):
         fixed, dropped = select_fewshot(rules, test_eps, name2ep)
+        if config == "fewshot_rag_rules":                # a few fixed examples per class; the rest of the budget is RAG
+            n_keep = C.FEWSHOT_RAG_FIXED_PER_CLASS
+            pos = [e for e in fixed if e.label == 1][:n_keep]
+            neg = [e for e in fixed if e.label == 0][:n_keep]
+            fixed = [e for i in range(n_keep) for e in (pos[i:i + 1] + neg[i:i + 1])]    # interleave pos/neg
         extra["fewshot_dropped_for_leakage"] = dropped
         extra["fewshot_used"] = [e.id for e in fixed]
-    if config == "rag_rules":
+    if config in ("rag_rules", "fewshot_rag_rules"):
         y = df[label].to_numpy()
-        picks = retrieve(E, te, tr, y[tr].astype(int), k, episodes=df.episode_id.to_numpy(), max_per_episode=max_per_episode)
+        kk = C.FEWSHOT_RAG_K if config == "fewshot_rag_rules" else k
+        picks = retrieve(E, te, tr, y[tr].astype(int), kk, episodes=df.episode_id.to_numpy(), max_per_episode=max_per_episode)
     prompts, infos = [], []
     for n, i in enumerate(te):
         if config == "fewshot_rules":
-            ex = fixed
+            p, info = builder.build(rows[i], fixed, mined=mined, static_examples=True)
         elif config == "rag_rules":
-            ex = [Example.from_row(rows[j], label) for j, _ in picks[n]]
+            p, info = builder.build(rows[i], [Example.from_row(rows[j], label) for j, _ in picks[n]], mined=mined)
+        elif config == "fewshot_rag_rules":
+            p, info = builder.build(rows[i], [Example.from_row(rows[j], label) for j, _ in picks[n]], mined=mined,
+                                    fixed_examples=fixed)
         else:
-            ex = []
-        p, info = builder.build(rows[i], ex, mined=mined, static_examples=(config == "fewshot_rules"))
+            p, info = builder.build(rows[i], [], mined=mined)
         prompts.append(p)
         infos.append(info)
     return prompts, infos, extra

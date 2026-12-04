@@ -84,8 +84,11 @@ def build_report(df, D, meta, emap=None, videos=None):
         v = D.get(k)
         if v:
             out += [f"- **{title}**: {v}"]
+    if D.get("episode_column_starts"):
+        out += ["", "<details><summary>first row of every episode (episode column)</summary>", "",
+                md_table(pd.DataFrame(D["episode_column_starts"])), "", "</details>"]
     cc = D["crosscheck"]
-    out += ["", "### Cross-check with timestamp resets", "",
+    out += ["", "### Cross-check with timestamp resets (boundaries = episode column or markers)", "",
             f"- timestamp resets seen: {len(D['resets'])}",
             f"- episode starts whose first line is NOT a reset: {cc['markers_without_reset'] or 'none'}",
             f"- resets with NO episode start (possible missed episode boundary): "

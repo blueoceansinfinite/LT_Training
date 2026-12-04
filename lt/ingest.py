@@ -468,6 +468,7 @@ def parse_rows(rows, cfg=None):
         recs.append((excel_row, "line", r, None, (sec, kind)))
 
     # ---- episode segmentation ----
+    # priority: an 'Episode' column > episode marker rows > timestamp resets (resets always used as a cross-check)
     have_markers = bool(D["markers"])
     epi = L.core.get("episode")
     D["episode_method"] = "episode_column" if epi is not None else "markers" if have_markers else "timestamp_reset"
