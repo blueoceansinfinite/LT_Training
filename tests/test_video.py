@@ -367,3 +367,16 @@ def test_frames_reader_survives_noisy_stderr(tmp_path):
     from lt import video_io
     src = inspect.getsource(video_io.frames) + inspect.getsource(video_io.VideoWriter)
     assert "stderr=subprocess.PIPE" not in src
+
+
+def test_read_wav_gives_float_array(tmp_path):
+    """faster-whisper gets an array, never a path (its PyAV decoder breaks with PyAV 19)."""
+    import wave
+    import numpy as np
+    from lt.video_io import read_wav
+    x = (np.sin(np.linspace(0, 100, 16000)) * 20000).astype("<i2")
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(x.tobytes())
+    y = read_wav(tmp_path / "a.wav")
+    assert y.dtype == np.float32 and len(y) == 16000 and np.abs(y).max() <= 1.0
+    assert np.allclose(y * 32768.0, x)

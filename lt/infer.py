@@ -87,13 +87,14 @@ def transcribe(video, d, log=print):
     if t is None:
         from faster_whisper import WhisperModel
 
-        from lt.video_io import extract_audio
+        from lt.video_io import extract_audio, read_wav, whisper_cuda_dlls
         import torch
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         log(f"transcribing with faster-whisper {C.ASR_MODEL} on {dev} (no diarization: every line is Speaker1)")
         wav = extract_audio(video, d / "audio.wav")
+        whisper_cuda_dlls()
         m = WhisperModel(C.ASR_MODEL, device=dev, compute_type="float16" if dev == "cuda" else "int8")
-        segs, _ = m.transcribe(str(wav), language="en", vad_filter=True)
+        segs, _ = m.transcribe(read_wav(wav), language="en", vad_filter=True)
         t = pd.DataFrame([{"Global encoding": "", "Speaker": "Speaker1", "Transcript": s.text.strip(),
                            "Time stamp": _fmt_ts(s.start)} for s in segs])
         wav.unlink(missing_ok=True)
