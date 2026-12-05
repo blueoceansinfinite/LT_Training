@@ -191,3 +191,20 @@ The run finished without errors, but parts of the `results.md` table were mislea
   signed SHAP of the leak-free video_lgbm, gesture rate in text-model misses vs hits). `lgbm_cv(return_contrib=True)`
   returns per-row SHAP. Trial run on the leak-free features: video_lgbm OOF PR-AUC BEH 0.545, COG 0.862, CON 0.017
   (CON base rate ~0.014: no video signal for CON from the tree model).
+
+### 2026-12-05 — Rerun 11/15/13/14/16/20/17/21 after the leak fix; two bugs
+- Result (21 stdout; results.csv was NOT written, see bug 2): BEH fusion_hmm F1 0.673 / kappa 0.361 / PR-AUC 0.750 vs
+  lora_rules 0.638 / 0.287 / 0.732; COG fusion_hmm 0.902 / 0.599 / 0.933 vs 0.906 / 0.557 / 0.932; CON video adds
+  nothing (fusion PR-AUC 0.060 vs lora_rules 0.106; video_lgbm 0.017). Leak-free video_lgbm top SHAP: writing,
+  moving_share, obj_chair, heads_down_share, facing_front_share (several are classroom-level, not activity-level).
+- Bug 1: final CON model used a different video model than its threshold came from.
+  Symptom: 20 chose video_rules for CON, 17 printed `video=lgbm` and took the 0.825 threshold from that fusion_hmm.
+  Cause: 17 always fitted video_lgbm, and its "same config" check compared only whether SOME video model was used.
+  Fix: 17 uses fusion_choice.json's video_config (`--video_config` to override); video_rules stores its rule weights in
+  bundle.json and `lt/infer.video_scores` scores them; the OOF threshold is borrowed only when text AND video config
+  match exactly. Test: `test_video_fusion_chain` (bundle video_config == fusion choice; forced mismatch -> in-sample
+  threshold; video_rules bundle -> out-of-fold threshold, used by the dashboard path).
+- Bug 2: `21_evaluate.py` crashed with PermissionError on results.csv (open in Excel) after rewriting the .oof.csv files,
+  so 24 then merged stale CIs. Fix: 21 skips locked outputs with a warning and a summary line; 24 warns when
+  results.csv is older than the .oof.csv files. Test: `test_video_fusion_chain` (read-only results.csv).
+- Tests: test_video.py + test_video_pipeline.py 24 passed.

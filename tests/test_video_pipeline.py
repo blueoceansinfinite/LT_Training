@@ -75,6 +75,20 @@ def test_video_fusion_chain(tmp_path):
     b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
     assert b["text_config"] == "tfidf_lr" and b["use_video"] and b["threshold_source"].startswith("out-of-fold")
     assert b["rules_status"] == "draft"
+    choice = json.loads((work / "fusion_choice.json").read_text())
+    for lab in ("behaviourism", "cognitivism", "constructivism"):    # final video model == the one fusion used
+        bl = json.loads((work / "final" / lab / "bundle.json").read_text())
+        assert bl["video_config"] == (choice[lab]["video_config"] or None)
+    # fusion on video_rules (as chosen for CON on the real data): the final model must use video_rules too and may
+    # borrow the out-of-fold threshold; forcing a different video model must NOT borrow it
+    run("20_fusion.py", env, "--label", "constructivism", "--video_config", "video_rules")
+    run("17_train_final.py", env, "--allow-draft", "--label", "constructivism", "--video_config", "video_lgbm")
+    b = json.loads((work / "final" / "constructivism" / "bundle.json").read_text())
+    assert b["video_config"] == "video_lgbm" and b["threshold_source"].startswith("in-sample")
+    run("17_train_final.py", env, "--allow-draft", "--label", "constructivism")
+    b = json.loads((work / "final" / "constructivism" / "bundle.json").read_text())
+    assert b["video_config"] == "video_rules" and b["video_rule_weights"] and "video_cols" not in b
+    assert b["threshold_source"].startswith("out-of-fold")
     run("21_evaluate.py", env, "--B", "20")
     res = pd.read_csv(work / "results.csv")
     assert {"video_lgbm", "fusion", "fusion_hmm"} <= set(res.config)
@@ -82,6 +96,17 @@ def test_video_fusion_chain(tmp_path):
     assert not any("." in c for c in res.config)
     run("21_evaluate.py", env, "--B", "20")
     assert set(pd.read_csv(work / "results.csv").config) == set(res.config)
+    # results.csv locked (open in Excel on Windows; read-only here): warn, keep going, still write results.md
+    import stat
+    rc = work / "results.csv"
+    md = work / "reports" / "results.md"
+    md.unlink()
+    os.chmod(rc, stat.S_IREAD)
+    try:
+        r = run("21_evaluate.py", env, "--B", "20")
+    finally:
+        os.chmod(rc, stat.S_IREAD | stat.S_IWRITE)
+    assert "results.csv is open" in r.stdout and "NOT updated" in r.stdout and md.exists()
 
     # dashboard data path, in-process with this work dir
     import importlib

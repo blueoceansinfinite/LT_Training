@@ -7,11 +7,13 @@
 Per LT:
   text model   tfidf_lr / emb_lr refitted on all 48 episodes; lora_rules = an existing fold adapter (trained on
                5/6 of the episodes; retraining on all data is a multi-hour GPU job, not done here)
-  video model  video_lgbm refitted on all lines with video
+  video model  the SAME video config 20_fusion.py chose (work/fusion_choice.json; override with --video_config):
+               video_lgbm = refitted on all lines with video; video_rules = no training, the rule files' visual_cues
+               weights are stored in the bundle; none = text + metadata only
   stacker      logistic regression on the OUT-OF-FOLD text/video predictions of every line that has them
   HMM          transitions + prior from all labels
-  threshold    from the out-of-fold fusion_hmm predictions (20_fusion.py) when that fusion used the same text/video
-               configs; otherwise tuned in-sample on this stacker + HMM (flagged in bundle.json)
+  threshold    from the out-of-fold fusion_hmm predictions (20_fusion.py) when that fusion used the same text AND
+               video configs; otherwise tuned in-sample on this stacker + HMM (flagged in bundle.json)
 Rule files must be approved, or pass --allow-draft (recorded in the bundle).
 """
 import argparse
@@ -30,6 +32,8 @@ from lt.fusion import design, fit_stacker, transitions
 ap = argparse.ArgumentParser()
 ap.add_argument("--label", choices=C.LABELS, nargs="*", default=C.LABELS)
 ap.add_argument("--text_config", default="auto")
+ap.add_argument("--video_config", default="auto", choices=["auto", "video_lgbm", "video_rules", "none"],
+                help="auto = the video config 20_fusion.py used for this LT (fusion_choice.json)")
 ap.add_argument("--adapter_fold", type=int, default=0)
 ap.add_argument("--allow-draft", dest="allow_draft", action="store_true",
                 help="freeze models built on draft rule files (recorded in the bundle; the dashboard shows it)")
@@ -80,9 +84,10 @@ for lab in a.label:
     else:
         raise SystemExit(f"{lab}: text config {tcfg} is not supported on new videos "
                          "(tfidf_lr, emb_lr, zeroshot/fewshot/rag/fewshot_rag_rules, lora_rules)")
-    # ---- video
-    cue_cols = []
-    if F is not None:
+    # ---- video: the same config the out-of-fold fusion used (a different one would make its threshold meaningless)
+    vcfg = a.video_config if a.video_config != "auto" else (choice.get(lab, {}).get("video_config") or "none")
+    cue_cols, video_ready = [], False
+    if F is not None and vcfg == "video_lgbm":
         from lt.video_features import feature_columns
         from lt.video_models import fit_lgbm
         V = F.merge(d[["line_id", lab]], on="line_id")
@@ -92,6 +97,13 @@ for lab in a.label:
             fit_lgbm(V[cols].to_numpy(float), V[lab].astype(int).to_numpy(), C.SEED).booster_.save_model(
                 str(out / "video_lgbm.txt"))
             bundle.update(video_cols=cols)
+            video_ready = True
+    elif F is not None and vcfg == "video_rules":
+        from lt.video_models import rule_weights
+        G = json.loads(C.GESTURES_JSON.read_text(encoding="utf-8"))
+        bundle.update(video_rule_weights=rule_weights(rules, G.get("strength_weight", {})))
+        video_ready = True
+    if F is not None:
         cue_cols = [c for c in F.columns if c.startswith(f"act_cue_{C.SHORT[lab]}-V") and c.endswith("_hit")]
     bundle["cue_cols"] = cue_cols
     # ---- stacker on out-of-fold predictions
@@ -100,8 +112,9 @@ for lab in a.label:
         raise SystemExit(f"{lab}: {tp} missing (the stacker needs the out-of-fold text predictions)")
     D = pd.read_csv(tp).rename(columns={"p": "p_text"})[["line_id", "p_text"]].merge(
         d[["line_id", "episode_id", "global_encoding", "is_teacher", lab]], on="line_id")
-    vp = C.PREDS / f"{lab}__video_lgbm.csv"
-    use_video = vp.exists() and "video_cols" in bundle
+    vp = C.PREDS / f"{lab}__{vcfg}.csv"
+    use_video = video_ready and vp.exists()
+    bundle["video_config"] = vcfg if use_video else None
     if use_video:
         D = D.merge(pd.read_csv(vp)[["line_id", "p"]].rename(columns={"p": "p_video"}), on="line_id", how="left")
     if F is not None and cue_cols:
@@ -113,7 +126,8 @@ for lab in a.label:
     # threshold: from 20_fusion's out-of-fold fusion_hmm ONLY if that fusion used this same text config;
     # otherwise tuned on this stacker + HMM applied to the out-of-fold inputs (in-sample for the stacker: optimistic)
     fh = C.PREDS / f"{lab}__fusion_hmm.csv"
-    same = choice.get(lab, {}).get("text_config") == tcfg and bool(choice.get(lab, {}).get("video_config")) == use_video
+    same = (choice.get(lab, {}).get("text_config") == tcfg
+            and (choice.get(lab, {}).get("video_config") or None) == bundle["video_config"])
     if fh.exists() and same:
         o = pd.read_csv(fh)
         thr, thr_src = tune_threshold(o.y.to_numpy(), o.p.to_numpy()), "out-of-fold fusion_hmm (20_fusion.py)"
@@ -128,5 +142,5 @@ for lab in a.label:
     bundle.update(use_video=use_video, stacker_inputs=names, stacker_rows=len(D), hmm_A=A.tolist(), prior=prior,
                   threshold=thr, threshold_source=thr_src)
     (out / "bundle.json").write_text(json.dumps(bundle, indent=1, default=float))
-    print(f"{lab}: text={tcfg} video={'lgbm' if use_video else 'none'} stacker on {len(D)} OOF rows, "
+    print(f"{lab}: text={tcfg} video={bundle['video_config'] or 'none'} stacker on {len(D)} OOF rows, "
           f"threshold {thr:.3f} ({bundle['threshold_source']}) -> {out}")

@@ -229,7 +229,11 @@ def text_scores(df, label, b, d, device="cuda:0", log=print):
 def video_scores(F, label, b):
     if not b.get("use_video"):
         return np.full(len(F), np.nan)
-    import lightgbm as lgb
+    if b.get("video_config") == "video_rules":                   # no model file: weights live in the bundle
+        from lt.video_models import video_rules_p
+        p, _ = video_rules_p(F, b["video_rule_weights"])
+        return np.where(F.has_video.to_numpy(), p, np.nan)
+    import lightgbm as lgb                                        # video_lgbm (also bundles written before video_config)
     bst = lgb.Booster(model_file=str(C.FINAL_DIR / label / "video_lgbm.txt"))
     X = F.reindex(columns=b["video_cols"]).to_numpy(float)
     p = bst.predict(X, num_threads=1)

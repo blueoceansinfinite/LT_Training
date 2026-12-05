@@ -92,6 +92,9 @@ for m in METRICS:                                 # macro over folds where the m
     S = S.merge(g.std(ddof=0).rename(f"{m}_sd").reset_index(), on=["label", "config"])
     S = S.merge(g.count().rename(f"{m}_folds").reset_index(), on=["label", "config"])
 RC = C.WORK / "results.csv"
+if RC.exists() and RC.stat().st_mtime < max(p.stat().st_mtime for p in files) - 60:
+    print(f"WARNING: {RC.name} is older than the .oof.csv files (21_evaluate.py could not write it?): the F1 CI / "
+          "seg_F1 columns are from the previous run. Close results.csv in Excel and rerun 21_evaluate.py.")
 if RC.exists():                                    # episode-clustered bootstrap CIs from 21_evaluate
     ci = pd.read_csv(RC)[["label", "config", "F1_lo", "F1_hi", "PR_AUC_lo", "PR_AUC_hi", "seg_F1"]]
     S = S.merge(ci, on=["label", "config"], how="left")

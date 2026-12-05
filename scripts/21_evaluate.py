@@ -26,6 +26,16 @@ ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episod
 ap.add_argument("--preds_dir", default=str(C.PREDS))
 ap.add_argument("--top", type=int, default=50)
 a = ap.parse_args()
+LOCKED = []
+
+
+def save(write, path):
+    """Write one output; a file open in Excel (Windows locks it) is reported and skipped instead of crashing."""
+    try:
+        write(path)
+    except PermissionError:
+        LOCKED.append(Path(path).name)
+        print(f"WARNING: {Path(path).name} is open in another program (Excel?) - NOT updated. Close it and rerun.")
 
 df = load_dataset()
 info = df.set_index("line_id")
@@ -50,9 +60,9 @@ if not res:
 R = pd.DataFrame(res)
 R["_o"] = R.config.map(lambda c: ABLATION.index(c) if c in ABLATION else len(ABLATION))
 R = R.sort_values(["label", "_o", "config"]).drop(columns="_o")
-R.to_csv(C.WORK / "results.csv", index=False)
+save(lambda f: R.to_csv(f, index=False), C.WORK / "results.csv")
 PE = pd.concat(per_ep)
-PE.to_csv(C.WORK / "per_episode_kappa.csv", index=False)
+save(lambda f: PE.to_csv(f, index=False), C.WORK / "per_episode_kappa.csv")
 
 cols = ["config", "folds", "n", "prevalence", "thr", "F1", "F1_lo", "F1_hi", "precision", "recall", "kappa", "kappa_lo", "kappa_hi",
         "ROC_AUC", "PR_AUC", "PR_AUC_lo", "PR_AUC_hi", "F1_fold_sd", "seg_F1", "folds_without_positives"]
@@ -88,7 +98,7 @@ for lab in C.LABELS:
                     m_rows.append(dict(config=cfg, n=len(o), ROC_AUC=pm["ROC_AUC"], PR_AUC=pm["PR_AUC"]))
             out += [f"Same lines only (folds {[int(f) for f in f_sub]}), threshold-free metrics:", "",
                     md_table(pd.DataFrame(m_rows)), ""]
-(C.REPORTS / "results.md").write_text("\n".join(out), encoding="utf-8")
+save(lambda f: f.write_text("\n".join(out), encoding="utf-8"), C.REPORTS / "results.md")
 
 try:
     import matplotlib
@@ -155,7 +165,11 @@ for lab in C.LABELS:
             for k, v in sheets.items():
                 v.to_excel(w, sheet_name=k, index=False)
     except PermissionError:                       # workbook open in Excel (Windows locks it)
+        LOCKED.append(xl.name)
         print(f"WARNING: {xl.name} is open in Excel - not updated. Close it and rerun 21_evaluate.py.")
         continue
     print(f"error analysis: {xl}")
 print(f"results: {C.REPORTS / 'results.md'}")
+if LOCKED:
+    print(f"\nWARNING: {len(LOCKED)} output(s) NOT updated because they were open: {', '.join(LOCKED)}. "
+          "Close them and rerun 21_evaluate.py (24_compare_report.py reads results.csv).")
