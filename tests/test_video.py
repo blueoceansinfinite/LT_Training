@@ -256,6 +256,19 @@ def test_lgbm_cv_no_leakage():
     p2, _ = lgbm_cv(F, y2, folds, ["a", "b"])
     np.testing.assert_allclose(p1[folds == 1], p2[folds == 1])
     assert shap.index[0] == "a"
+    p3, shap3, contrib = lgbm_cv(F, y, folds, ["a", "b"], return_contrib=True)
+    np.testing.assert_allclose(p3, p1)
+    assert contrib.shape == (n, 2) and np.isfinite(contrib).all()
+    assert np.corrcoef(F.a, contrib[:, 0])[0, 1] > 0.5          # signed SHAP follows the feature's direction
+
+
+def test_feature_columns_exclude_identifiers():
+    """line_id starts with 'line_' like the line-window features; it must never be a model input
+    (it encodes episode and position, and was the top SHAP feature before this fix)."""
+    from lt.video_features import feature_columns
+    F = pd.DataFrame(columns=["line_id", "episode_id", "fold", "has_video", "line_coverage", "act_coverage",
+                              "line_writing_mean", "act_writing_mean", "act_cue_BEH-V1_hit"])
+    assert feature_columns(F) == ["line_writing_mean", "act_writing_mean", "act_cue_BEH-V1_hit"]
 
 
 def test_video_rules_direction():

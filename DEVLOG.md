@@ -165,3 +165,29 @@ The run finished without errors, but parts of the `results.md` table were mislea
   - LoRA thresholds are no longer stuck at the grid floor (BEH 0.225–0.45, COG 0.4–0.45); CON still swings 0.075–0.8.
 - Next: video side (HANDOFF §9), starting with alignment (01b). Fusion: let `20_fusion.py` auto-pick the text config;
   `fewshot_rag_rules` and the `_mined` variants are skipped for now (user decision 2026-12-04).
+
+## Phase 4 — Video side, reports (M1, M5–M8), 2026-12-04 → 2026-12-05
+
+### 2026-12-04 — Pose, gestures, QA, alignment (run by the user)
+- `10_pose_extract.py`: all 48 videos in 175 min (~17 frames/s at 2 fps, peak GPU 0.16 GiB in the smoke test).
+- `11_gesture_events.py`, `12_qa_overlays.py`: `work/reports/gestures.md`, `work/qa/`. Video 34 has teacher_present 0.000
+  (teacher never found); 38 (0.125), 32 (0.262), 18 (0.346) low. `rules/gestures.json` thresholds not yet tuned.
+- `01b_align_check.py` (faster-whisper large-v3, after the Windows fixes in 2fbaa33): 37 of 48 episodes flagged.
+  Most offsets are -0.1 to -3 s; a few are large with huge MAD (27: -235 s, 36: +134 s, 47: -141 s, 28: -58 s, 31: +17 s,
+  14: +7 s), which look like bad ASR matches. Drift estimates are unusable (hundreds of s/10 min in many episodes).
+  `data/episode_map.csv` NOT updated: all offsets still 0.0 (PROPOSED).
+
+### 2026-12-05 — 15/13/14/16/20/17 run with offsets 0; bug: line_id used as a video-model feature
+- Symptom: `work/reports/video_shap_*.csv` ranks `line_id` #1 (COG) or #2 (BEH, CON) by mean |SHAP|.
+- Cause: `lt/video_features.feature_columns` keeps every column starting with `line_` (the ±1 s window prefix), which
+  also matches the identifier `line_id`. line_ids run in sheet order across episodes, so the tree learns episode and
+  position, not gestures. Affected: `video_lgbm` predictions (16), the fusion stacker that uses them (20), and the
+  final dashboard models (17, `bundle.json video_cols`), where line_id on a new video is meaningless.
+- Fix: `feature_columns` excludes `ID_COLUMNS = {"line_id"}`; `lgbm_cv` asserts that no identifier is passed.
+  Tests: `test_feature_columns_exclude_identifiers`, extended `test_lgbm_cv_no_leakage` (signed SHAP).
+  `tests/test_video.py`: 23 passed. 16 → 20 → 17 → 21 must be rerun; earlier video_lgbm / fusion numbers are void.
+- New: `scripts/24_compare_report.py` (precision/recall/F1/kappa/ROC-AUC/PR-AUC per fold, pooled, mean±sd; md + xlsx)
+  and `scripts/25_gesture_mining.py` (gesture × LT: weighted log-odds z like the text mining, MH OR, fold agreement,
+  signed SHAP of the leak-free video_lgbm, gesture rate in text-model misses vs hits). `lgbm_cv(return_contrib=True)`
+  returns per-row SHAP. Trial run on the leak-free features: video_lgbm OOF PR-AUC BEH 0.545, COG 0.862, CON 0.017
+  (CON base rate ~0.014: no video signal for CON from the tree model).

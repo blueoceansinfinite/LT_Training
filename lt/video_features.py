@@ -58,8 +58,12 @@ def line_features(lines, S, offset, line_pad=1.0, act_win=30.0):
     return F
 
 
+ID_COLUMNS = {"line_id"}       # identifiers that share the "line_" prefix: NEVER model inputs (row position = leakage)
+
+
 def feature_columns(F):
-    return [c for c in F.columns if (c.startswith("line_") or c.startswith("act_")) and not c.endswith("coverage")]
+    return [c for c in F.columns if (c.startswith("line_") or c.startswith("act_")) and not c.endswith("coverage")
+            and c not in ID_COLUMNS]
 
 
 def gesture_summary(row, top=6):
