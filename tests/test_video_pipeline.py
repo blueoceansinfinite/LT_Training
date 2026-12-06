@@ -133,12 +133,15 @@ def test_video_fusion_chain(tmp_path):
         (d / "pose" / "new_lesson.meta.json").write_text(json.dumps(meta))
         lines = pd.read_parquet(work / "lines.parquet")
         lines = lines[lines.episode_id == 3].drop(columns=["behaviourism", "cognitivism", "constructivism"])
-        sheet = tmp_path / "t.xlsx"
-        pd.DataFrame({"Global encoding": lines.global_encoding, "Speaker": lines.speaker, "Transcript": lines.text,
-                      "Time stamp": [f"0:{int(s) // 60:02d}:{int(s) % 60:02d}" for s in lines.start]}).to_csv(
-            d / "transcript.csv", index=False)
+        # cached faster-whisper segments + pyannote turns (raw labels), as transcribe() would have written them
+        pd.DataFrame({"start": lines.start, "end": lines.end, "text": lines.text}).to_csv(
+            d / "asr_segments.csv", index=False)
+        pd.DataFrame({"start": lines.start, "end": lines.end,
+                      "label": lines.speaker.map(lambda s: "SPK_" + s)}).to_csv(d / "diarization.csv", index=False)
         out, S2, ev2, info2 = infer.run(vid, None, 0.0, None, "cpu")
         assert len(out) == len(lines) and out.p_constructivism.between(0, 1).all()
+        assert info2["transcript_source"] == "transcription + pyannote diarization"
+        assert out.speaker.str.fullmatch(r"Speaker\d+").all() and info2["teacher_speaker"] == "Speaker1"
         assert {"pred_behaviourism", "cues_cognitivism", "gestures"} <= set(out.columns)
         xl = infer.export_xlsx(out, tmp_path / "pred.xlsx")
         assert pd.read_excel(xl).shape[0] == len(lines)

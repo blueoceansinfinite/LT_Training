@@ -208,3 +208,19 @@ The run finished without errors, but parts of the `results.md` table were mislea
   so 24 then merged stale CIs. Fix: 21 skips locked outputs with a warning and a summary line; 24 warns when
   results.csv is older than the .oof.csv files. Test: `test_video_fusion_chain` (read-only results.csv).
 - Tests: test_video.py + test_video_pipeline.py 24 passed.
+
+### 2026-12-06 — Dashboard: pyannote diarization when no sheet; speaker guide above the teacher box
+- New: without a coding sheet (and no LT_TRANSCRIBE_PY), `lt/infer.transcribe` runs faster-whisper, then pyannote
+  (`C.DIARIZATION_MODEL` = speaker-diarization-community-1, gated: needs HF_TOKEN + accepted licence). Each ASR
+  segment takes the speaker with the most overlap (`assign_speakers`); raw labels are renamed Speaker1..N by talk
+  time, so Speaker1 = most talk = teacher by default. Without pyannote (not installed in LT_Training/.venv; Voice_ASR's
+  venv has 4.0.4) or without the token, the log says why and every line is Speaker1 (old behaviour).
+  Caches: `asr_segments.csv` and `diarization.csv` separately (installing pyannote later reruns only diarization);
+  the old `transcript.csv` cache is no longer read (user-module output is cached as `transcript_module.csv`).
+  Diarization never emits `Speaker1&2` (one speaker per segment).
+- Dashboard: Settings shows "Speaker1 = Teacher, Speaker2 = Student, Speaker1&2 = Teacher and Student together";
+  a blank teacher box now means Speaker1 (training convention; was "most frequent speaker", still the fallback
+  when no Speaker1 exists); the header shows the teacher used. `is_teacher` stays exact-match, so Speaker1&2 lines
+  are not teacher lines (same as ingest/training).
+- Tests: new `tests/test_diarization_speakers.py`; `test_video_fusion_chain` now seeds the ASR + diarization caches.
+  Full suite: 189 passed, 1 skipped.

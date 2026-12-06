@@ -118,6 +118,7 @@ ACTIVITY_WIN_SEC = 30
 # ---------- A/V alignment (M1) ----------
 ALIGN_DIR = WORK / "align"
 ASR_MODEL = "large-v3"           # faster-whisper
+DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"   # dashboard, no sheet; gated: needs HF_TOKEN
 ALIGN_WINDOW_SEC = 300           # three windows per video (start / middle / end)
 ALIGN_MIN_RATIO = 80             # rapidfuzz token_set_ratio threshold (brief)
 ALIGN_MIN_WORDS = 4              # GUESS - tune: shorter lines match anything

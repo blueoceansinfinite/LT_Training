@@ -69,7 +69,17 @@ if episode is not None:
                                "models that never saw it.")
 with st.sidebar.expander("Settings"):
     offset = st.number_input("A/V offset (s): video time = transcript time + offset", value=0.0, step=0.5)
-    teacher = st.text_input("Teacher speaker label (blank = most frequent speaker)", value="")
+    st.markdown(
+        "**Who is who**\n\n"
+        "*Coding sheet uploaded:*\n"
+        "- `Speaker1` = Teacher\n"
+        "- `Speaker2` = Student\n"
+        "- `Speaker1&2` = Teacher and Student together\n\n"
+        "*No coding sheet:* speakers come from pyannote diarization, numbered by talk time, so `Speaker1` is "
+        "whoever talks most (usually the teacher).\n\n"
+        "Type the teacher's label exactly as in the Speaker column, e.g. `Speaker1` "
+        "(case and spaces matter). Leave blank for `Speaker1`.")
+    teacher = st.text_input("Teacher speaker label", value="", placeholder="Speaker1")
     device = st.selectbox("Device", ["cuda:0", "cpu"])
 run = st.sidebar.button("Run", type="primary", disabled=video is None, width="stretch")
 
@@ -119,6 +129,7 @@ df["start"] = df.start.astype(float)
 df["end"] = df.end.fillna(df.start + 5).astype(float)
 has_truth = all(lab in df and df[lab].notna().any() for lab in C.LABELS)
 st.caption(f"{video.name}  |  transcript: {info.get('transcript_source', '')}  |  "
+           + (f"teacher: {info['teacher_speaker']}  |  " if info.get("teacher_speaker") else "")
            + "  ".join(f"{LT_NAME[l]}: {info.get(f'{l}_config', {}).get('text', '-')}" for l in C.LABELS))
 
 warn = sorted({f"{LT_NAME[l]}: rule file is a DRAFT" for l in C.LABELS
