@@ -28,7 +28,7 @@ for ep, L in df.groupby("episode_id"):
         continue
     S = pd.read_parquet(f)
     F = line_features(L[["line_id", "start", "end"]], S, float(emap.loc[ep, "offset_sec"]), C.LINE_PAD_SEC,
-                      C.ACTIVITY_WIN_SEC)
+                      C.ACTIVITY_WIN_SEC, C.GROUP_ONSET_SEC, C.GROUP_CHANGE_SEC)
     parts.append(F)
     cov.append(dict(episode_id=ep, video_id=vid, lines=len(L), with_video=int(F.has_video.sum()),
                     offset_sec=float(emap.loc[ep, "offset_sec"]), note=""))

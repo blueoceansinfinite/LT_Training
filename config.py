@@ -114,6 +114,8 @@ POSE_WEIGHTS = "yolo11m-pose.pt"
 POSE_IMGSZ = 1280
 LINE_PAD_SEC = 1
 ACTIVITY_WIN_SEC = 30
+GROUP_ONSET_SEC = 120            # GUESS - tune: group clusters within this many s after mass movement = groups formed
+GROUP_CHANGE_SEC = 60            # GUESS - tune: group_rise compares group share in the next vs previous N s
 
 # ---------- A/V alignment (M1) ----------
 ALIGN_DIR = WORK / "align"

@@ -224,3 +224,35 @@ The run finished without errors, but parts of the `results.md` table were mislea
   are not teacher lines (same as ingest/training).
 - Tests: new `tests/test_diarization_speakers.py`; `test_video_fusion_chain` now seeds the ASR + diarization caches.
   Full suite: 189 passed, 1 skipped.
+
+### 2026-12-06 — Lesson-relative group features (15 -> 16 -> 20 -> 21 -> 17 -> 24/25 rerun)
+- Why: the user checked episodes 14, 12, 24, 2, 16. Students sit face to face at lab tables, the teacher uses slides,
+  and the coders found no constructivism in any of them (CON = 0 lines; COG 89-95%). Yet `group_cluster` was active
+  on 63-88% of their lines, so the detector measured seating, not group work. CON was coded only in episodes 1, 13,
+  21, 30 (213 lines).
+- New (`lt/video_features.add_lesson_relative`, applied in `line_features`, so the dashboard gets it too):
+  rel_<c> = value minus the lesson's own mean (group_cluster, n_groups, facing_each_other, n_facing_pairs,
+  student_standing_in_group, teacher_circulating, whole_class_facing_front, facing_front_share, moving_share,
+  circulating_among_groups); group_after_move (clusters within C.GROUP_ONSET_SEC=120 s after mass movement);
+  group_rise (group share in the next minus the previous C.GROUP_CHANGE_SEC=60 s); circulating_among_groups.
+  Uses the lesson's own video only, no labels. Both window values are GUESS - tune. The absolute features are kept.
+- Check (single-feature ROC-AUC for CON within a lesson): episode 30 0.74-0.76 (group_cluster, group_after_move);
+  episode 1 group_cluster 0.26 (CON there is outdoor field work), group_rise 0.63; episode 21 ~0.5 (nothing detected).
+  The seated rooms drop to a relative group share of -0.08 to 0.00.
+- Result (`work/results.csv`, old -> new; old copy in `work/backup_2026-12-06_pre_relgroup/`):
+  | theory | config | PR-AUC | ROC-AUC | kappa | F1 |
+  |---|---|---|---|---|---|
+  | BEH | video_lgbm | 0.545 -> 0.616 | 0.616 -> 0.670 | 0.029 -> 0.102 | 0.607 -> 0.634 |
+  | BEH | fusion_hmm | 0.750 -> 0.762 [0.710, 0.810] | 0.763 -> 0.789 | 0.361 -> 0.407 | 0.673 -> 0.704 |
+  | COG | fusion_hmm | 0.933 -> 0.935 | 0.871 -> 0.871 | 0.599 -> 0.595 | 0.902 -> 0.902 |
+  | CON | video_lgbm | 0.017 -> 0.041 | 0.564 -> 0.788 | -0.015 -> 0.035 | 0.000 -> 0.051 |
+  | CON | fusion_hmm | 0.066 -> 0.044 [0.012, 0.155] | 0.796 -> 0.802 | 0.046 -> 0.055 | 0.066 -> 0.074 |
+  | CON | lora_rules (text only, unchanged) | 0.106 | 0.703 | 0.109 | 0.120 |
+  BEH: top video SHAP is now line_rel_group_cluster_mean. CON: video alone improves but fusion still loses to text
+  alone (all CON CIs overlap). 20 now picks video_lgbm for CON (was video_rules).
+- 17 rerun: final bundles refit on the new feature set (CON dashboard model still fuses video; see open issue).
+- Tests: `test_lesson_relative_group_features`. Full suite 190 passed, 1 skipped.
+- Bug found while writing it: `has = S.columns.__contains__` was bound to the column Index before new columns were
+  added, so rel_circulating_among_groups was silently skipped. Fix: look up `S.columns` on every call; the test
+  now asserts that column exists.
+- Open: for CON the dashboard should perhaps use text only (fusion PR-AUC 0.044 < lora_rules 0.106). User decision.

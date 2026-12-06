@@ -375,7 +375,8 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         persons.to_parquet(d / "persons.parquet", index=False)
         (d / "overlay.mp4").unlink(missing_ok=True)        # overlay shows the old gesture labels
     progress("features", 0.6, "per-line video features")
-    F = line_features(df[["line_id", "start", "end"]], S, offset, C.LINE_PAD_SEC, C.ACTIVITY_WIN_SEC)
+    F = line_features(df[["line_id", "start", "end"]], S, offset, C.LINE_PAD_SEC, C.ACTIVITY_WIN_SEC,
+                      C.GROUP_ONSET_SEC, C.GROUP_CHANGE_SEC)
     F = df[["line_id"]].merge(F, on="line_id", how="left")
     F["has_video"] = F.has_video.fillna(False).astype(bool)
     for i, lab in enumerate(C.LABELS):

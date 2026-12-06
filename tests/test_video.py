@@ -178,6 +178,30 @@ def test_line_features_windows_and_offset():
     assert F.loc[1, "act_cue_A_hit"] == 1.0
 
 
+def test_lesson_relative_group_features():
+    from lt.video_features import add_lesson_relative
+    n = 600
+    # lab-table room: clusters all lesson -> nothing relative to the lesson
+    seat = pd.DataFrame(dict(group_cluster=[1.0] * n, mass_movement=[0.0] * n, teacher_circulating=[0.0] * n))
+    a = add_lesson_relative(seat, onset_sec=120, change_sec=60)
+    assert (a.rel_group_cluster == 0).all() and (a.group_rise.abs() < 1e-9).all() and a.group_after_move.sum() == 0
+    # rows lesson: students move at 300 s, groups form 310-600 s, teacher circulates among them from 400 s
+    g = [0.0] * 310 + [1.0] * 290
+    mv = [0.0] * n
+    mv[300] = 1.0
+    circ = [0.0] * 400 + [1.0] * 200
+    b = add_lesson_relative(pd.DataFrame(dict(group_cluster=g, mass_movement=mv, teacher_circulating=circ)), 120, 60)
+    assert b.rel_group_cluster[100] < 0 < b.rel_group_cluster[500]
+    assert b.group_after_move[[310, 419]].tolist() == [1.0, 1.0] and b.group_after_move[[200, 421]].tolist() == [0, 0]
+    assert b.group_rise[309] > 0.9 and abs(b.group_rise[100]) < 1e-9
+    assert b.circulating_among_groups[[350, 450]].tolist() == [0.0, 1.0]
+    # NaN seconds (no pose) stay NaN, not 0
+    c = add_lesson_relative(pd.DataFrame(dict(group_cluster=[1.0, np.nan, 0.0], mass_movement=[0.0, 0.0, 0.0],
+                                              teacher_circulating=[1.0, 1.0, 1.0])))
+    assert "rel_circulating_among_groups" in c
+    assert np.isnan(c.group_after_move[1]) and np.isnan(c.rel_group_cluster[1]) and c.rel_group_cluster[0] == 0.5
+
+
 # ------------------------------------------------------------------ mining statistics
 
 def test_gesture_stats_or_and_mh():

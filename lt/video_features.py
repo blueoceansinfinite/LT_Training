@@ -10,18 +10,56 @@ import numpy as np
 import pandas as pd
 
 MAX_COLS = ["n_people", "n_students", "n_groups", "student_standing", "hand_raised", "student_at_front",
-            "student_standing_in_group", "n_facing_pairs", "teacher_speed"]
+            "student_standing_in_group", "n_facing_pairs", "teacher_speed", "group_rise"]
 SKIP = {"sec", "t_video", "teacher_conf", "students_conf"}
 CUE_HIT_FRAC = 0.25            # GUESS - tune
+
+# Lesson-relative grouping. A room where students always sit face to face (e.g. episodes 14, 24: lab tables, 0
+# CON lines, group_cluster on 80-88% of seconds) must not look like group work all lesson. rel_<c> = value minus
+# the lesson's own mean (video only, no labels: the same at inference on a new video).
+REL_COLS = ["group_cluster", "n_groups", "facing_each_other", "n_facing_pairs", "student_standing_in_group",
+            "teacher_circulating", "whole_class_facing_front", "facing_front_share", "moving_share",
+            "circulating_among_groups"]
+
+
+def add_lesson_relative(S, onset_sec=120.0, change_sec=60.0):
+    """S: per-second table indexed by sec (0..N-1, gaps NaN). Adds
+      circulating_among_groups  teacher circulating while >= 1 group cluster is present
+      group_after_move          group clusters now AND mass movement in the last onset_sec (students moved to form groups)
+      group_rise                group_cluster share in the next change_sec minus the previous change_sec (groups forming)
+      rel_<c>                   value minus the lesson mean, for c in REL_COLS
+    """
+    S = S.copy()
+    def has(c):
+        return c in S.columns
+    g = S["group_cluster"].fillna(0) if has("group_cluster") else None
+    if g is not None and has("teacher_circulating"):
+        S["circulating_among_groups"] = ((S.teacher_circulating.fillna(0) > 0) & (g > 0)).astype(float)
+        S.loc[S.group_cluster.isna() | S.teacher_circulating.isna(), "circulating_among_groups"] = np.nan
+    if g is not None and has("mass_movement"):
+        moved = S.mass_movement.fillna(0).rolling(max(int(onset_sec), 1), min_periods=1).max()
+        S["group_after_move"] = ((moved > 0) & (g > 0)).astype(float)
+        S.loc[S.group_cluster.isna(), "group_after_move"] = np.nan
+    if g is not None:
+        w = max(int(change_sec), 1)
+        prev = g.rolling(w, min_periods=1).mean().shift(1)
+        nxt = g[::-1].rolling(w, min_periods=1).mean()[::-1]
+        S["group_rise"] = (nxt - prev).fillna(0.0)
+        S.loc[S.group_cluster.isna(), "group_rise"] = np.nan
+    for c in REL_COLS:
+        if has(c):
+            S[f"rel_{c}"] = S[c] - S[c].mean()          # pandas mean skips NaN seconds
+    return S
 
 
 def value_columns(S):
     return [c for c in S.columns if c not in SKIP and pd.api.types.is_numeric_dtype(S[c])]
 
 
-def line_features(lines, S, offset, line_pad=1.0, act_win=30.0):
+def line_features(lines, S, offset, line_pad=1.0, act_win=30.0, onset_sec=120.0, change_sec=60.0):
     """lines: DataFrame (line_id, start, end) of ONE episode; S: per-second table of its video (sec = 0..N-1)."""
     S = S.sort_values("sec").set_index("sec").reindex(range(int(S.sec.max()) + 1 if len(S) else 0))
+    S = add_lesson_relative(S, onset_sec, change_sec)
     cols = value_columns(S.reset_index())
     M = S[cols].to_numpy(float)
     mx = [cols.index(c) for c in MAX_COLS if c in cols]
