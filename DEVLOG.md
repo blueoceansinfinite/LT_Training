@@ -276,3 +276,15 @@ The run finished without errors, but parts of the `results.md` table were mislea
   test_video_fusion_chain adds a lesson, retrains (stacker rows +40, extra_lessons 1), scores again, checks that
   results.csv still has n = 480, --no_extra, remove. Full suite 193 passed, 1 skipped. Real 17 rerun with no
   added lessons: unchanged (19,088 stacker rows; thresholds 0.050 / 0.050 / 0.225).
+
+## 2026-12-07 fewshot_rag_rules smoke test (fold 0, 200 lines per LT; user ran it 2026-12-07 ~00:00-01:08)
+- `05_run_prompting.py --config fewshot_rag_rules --folds 0 --limit 200 --allow-draft --out_dir work/smoke/fsr`.
+  A rerun at 01:26 skipped all three (already done), so these are the numbers from the first run (meta.json files).
+- Speed (sec/line): BEH 7.40, COG 10.44, CON 3.20 vs rag_rules 0.247/0.249/0.243 on the full fold 0. Tokens are NOT
+  the cause (fewshot_rag suffix ~600 tokens/line, rag_rules ~935; prompts 2.6k mean, 2.8k max, none trimmed; peak GPU
+  14.5 GiB). During this run C: was full (407 MB free at ~01:15; pagefile cannot grow) and the 14B weights took 4:45 to
+  load; the GPU is shared. Speed figures are therefore not a valid projection; re-measure before any full run.
+- Same 200 lines, ROC-AUC / PR-AUC: BEH fewshot_rag 0.620/0.368, rag_rules 0.609/0.358, fewshot_rules 0.681/0.428;
+  COG 0.698/0.877, 0.694/0.855, 0.733/0.892; CON (5 positives) 0.767/0.069, 0.815/0.078, 0.753/0.109.
+  200 lines from one fold: indicative only.
+- Disk: freed C: (pip/HF caches; HF models moved to D:\hf_cache, three unused unsloth models deleted).
