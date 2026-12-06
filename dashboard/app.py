@@ -163,7 +163,8 @@ for _k, _kind in (("timeline", "points"), ("lines", "rows")):
     if _t is not None:
         st.session_state["t"] = _t
 
-tab_lesson, tab_lines, tab_sum, tab_ins = st.tabs(["Lesson", "Transcript", "Summary", "Insights"])
+tab_lesson, tab_lines, tab_sum, tab_ins, tab_teach = st.tabs(["Lesson", "Transcript", "Summary", "Insights",
+                                                              "Teach the model"])
 
 
 # ------------------------------------------------------------------ timeline
@@ -358,6 +359,137 @@ with tab_ins:
                 st.plotly_chart(fig, width="stretch", key=f"vid_{lab}")
             else:
                 st.caption("video mining not run (scripts/13_mine_video.py)")
+
+# ------------------------------------------------------------------ teach the model
+THEORY_OPTS = [LT_NAME[l] for l in C.LABELS]
+
+
+def _agreement_table(before):
+    return pd.DataFrame([dict(theory=LT_NAME[l], **{"lines coded": v["positives"], "lines predicted": v["predicted"],
+                                                     "F1": round(v["F1"], 2),
+                                                     "kappa": None if v["kappa"] != v["kappa"] else round(v["kappa"], 2)})
+                         for l, v in before.items()])
+
+
+with tab_teach:
+    from lt import extra as XT
+    st.markdown(
+        "Give the correct codes for this lesson and add it to the training data. **Retrain** then refits the "
+        "video model, the text+video fusion and the smoothing on the 48 coded episodes **plus every lesson you "
+        "added** (CPU, about a minute). The text model (LoRA) is not retrained here: that is a multi-day GPU job. "
+        "Added lessons are never used in the cross-validated evaluation of the 48 episodes.")
+    can_teach = all(f"p_text_{l}" in df for l in C.LABELS) and infer.episode_for_video(video) is None
+    if not can_teach:
+        st.info("Available for new lessons processed with **Run** (not for the 48 coded episodes, which are "
+                "already in the training data, and not in the cross-validated view).")
+    else:
+        modes = ["Time spans"] + (["Codes in the uploaded coding sheet"] if has_truth else [])
+        mode = st.radio("Where do the correct codes come from?", modes, horizontal=True)
+        labels, source = None, None
+        if mode == "Time spans":
+            st.markdown(
+                "Enter every stretch of the lesson where a theory occurs, in **video time as shown in the player** "
+                "(`mm:ss` or `h:mm:ss`). One row per stretch. A stretch with two theories at once can be written as "
+                "`Behaviourism + Constructivism` or as two rows. **Any time not inside a stretch counts as that "
+                "theory being absent**, so cover the whole lesson. Every transcript line whose midpoint falls in a "
+                "stretch gets that code, including students' short answers (the activity is the unit).")
+            st.caption("Example:")
+            st.dataframe(pd.DataFrame(dict(Start=["0:00", "6:30", "21:00", "21:00"], End=["6:30", "21:00", "34:15", "28:00"],
+                                           Theory=["Behaviourism", "Cognitivism", "Constructivism", "Behaviourism"])),
+                         hide_index=True)
+            st.caption("…means 0:00–6:30 behaviourism, 6:30–21:00 cognitivism, 21:00–34:15 group work "
+                       "(constructivism), with the teacher also organising groups (behaviourism) until 28:00. "
+                       "A CSV/XLSX file with the same columns works too, or with Start | End | Behaviourism | "
+                       "Cognitivism | Constructivism as 0/1 columns.")
+            key = f"spans_{infer.video_hash(video)}"
+            c1, c2 = st.columns([1, 1])
+            with c1:
+                upl = st.file_uploader("Upload spans (.csv / .xlsx)", type=["csv", "xlsx"], key=f"{key}_up")
+            with c2:
+                st.write("")
+                if st.button("Start from the model's predictions", help="Fill the table with the predicted "
+                             "segments, then correct them."):
+                    rows = [dict(Start=mmss(a + off), End=mmss(b + off), Theory=LT_NAME[l])
+                            for l in C.LABELS for a, b in _segments(df, f"pred_{l}")]
+                    st.session_state[key] = pd.DataFrame(rows or [dict(Start="", End="", Theory=None)])
+                    st.session_state[f"{key}_v"] = st.session_state.get(f"{key}_v", 0) + 1
+            if upl is not None:
+                T0 = pd.read_excel(upl) if upl.name.lower().endswith("xlsx") else pd.read_csv(upl)
+            else:
+                T0 = st.session_state.get(key, pd.DataFrame(dict(Start=pd.Series(dtype=str), End=pd.Series(dtype=str),
+                                                                  Theory=pd.Series(dtype=str))))
+            T = st.data_editor(T0, num_rows="dynamic", hide_index=True, width="stretch",
+                               key=f"{key}_ed{st.session_state.get(f'{key}_v', 0)}{'_u' if upl else ''}",
+                               column_config={"Theory": st.column_config.SelectboxColumn("Theory", options=THEORY_OPTS +
+                                              [f"{a} + {b}" for i, a in enumerate(THEORY_OPTS) for b in THEORY_OPTS[i + 1:]])}
+                               if "Theory" in T0 and upl is None else None)   # uploaded files keep free text
+            try:
+                spans = XT.normalise_spans(T)
+                if len(spans):
+                    labels = XT.spans_to_labels(df, spans, off)
+                    source = f"time spans ({len(spans)} rows)" + (f", file {upl.name}" if upl else "")
+                else:
+                    st.caption("Add at least one stretch.")
+            except ValueError as e:
+                st.error(str(e))
+        else:
+            labels = df[C.LABELS].fillna(0).astype(int)
+            source = "uploaded coding sheet"
+        if labels is not None:
+            dur = (df.end - df.start).clip(lower=0)
+            st.markdown("**Codes this gives**")
+            st.dataframe(pd.DataFrame([dict(theory=LT_NAME[l], lines=int(labels[l].sum()),
+                                            **{"% of lesson time": round(100 * dur[labels[l].to_numpy() > 0].sum()
+                                                                         / max(dur.sum(), 1e-9), 1)})
+                                       for l in C.LABELS]), hide_index=True)
+            ok = st.checkbox("These codes cover the whole lesson (everything else means the theory is absent).")
+            if st.button("Add this lesson to the training data", type="primary", disabled=not ok):
+                try:
+                    meta = XT.save_lesson(video, st.session_state["res"][0], info, labels.reset_index(drop=True),
+                                          source)
+                    st.success(f"Added {video.name} ({meta['lines']} lines). Press **Retrain** below to learn from it.")
+                    st.markdown("How the current model did on this lesson **before** learning it:")
+                    st.dataframe(_agreement_table(meta["before_learning"]), hide_index=True)
+                except ValueError as e:
+                    st.error(str(e))
+
+    st.divider()
+    st.subheader("Added lessons")
+    lessons = XT.list_lessons()
+    used = {l: infer.load_bundle(l).get("extra_lesson_keys", []) for l in C.LABELS} if (C.FINAL_DIR / C.LABELS[0] /
+                                                                                       "bundle.json").exists() else {}
+    if not lessons:
+        st.caption("None yet.")
+    else:
+        rows = []
+        for m in lessons:
+            r = dict(video=m["video_name"], added=m["added"].replace("T", " "), lines=m["lines"],
+                     codes=m["label_source"], **{"in current models": "yes" if m["key"] in used.get(C.LABELS[0], [])
+                                                  else "no (Retrain)"})
+            for l in C.LABELS:
+                b = m["before_learning"][l]
+                r[f"{C.SHORT[l]} lines"] = b["positives"]
+                r[f"{C.SHORT[l]} kappa before"] = None if b["kappa"] != b["kappa"] else round(b["kappa"], 2)
+            rows.append(r)
+        st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+        st.caption("'kappa before' = agreement of the model with your codes before it learned this lesson: an honest "
+                   "check on lessons it had never seen.")
+        rm = st.selectbox("Remove a lesson", ["-"] + [m["video_name"] + "  |  " + m["key"] for m in lessons])
+        if rm != "-" and st.button("Remove it"):
+            XT.remove_lesson(rm.rsplit("|", 1)[1].strip())
+            st.rerun()
+    if st.button("Retrain the dashboard models", type="primary",
+                 help="scripts/17_train_final.py: video model, fusion and smoothing on the 48 episodes + added lessons"):
+        import subprocess
+        draft = any(infer.load_bundle(l).get("rules_status") == "draft" for l in C.LABELS)
+        cmd = [sys.executable, str(ROOT / "scripts" / "17_train_final.py")] + (["--allow-draft"] if draft else [])
+        with st.spinner("retraining (CPU)…"):
+            r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+        if r.returncode == 0:
+            st.success("Retrained. Press **Run** again to see this lesson with the new models.")
+        else:
+            st.error(f"Retraining failed (exit {r.returncode}).")
+        st.code((r.stdout + r.stderr)[-4000:])
 
 # ------------------------------------------------------------------ export
 st.sidebar.divider()

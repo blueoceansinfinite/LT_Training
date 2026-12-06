@@ -37,12 +37,23 @@ ap.add_argument("--video_config", default="auto", choices=["auto", "video_lgbm",
 ap.add_argument("--adapter_fold", type=int, default=0)
 ap.add_argument("--allow-draft", dest="allow_draft", action="store_true",
                 help="freeze models built on draft rule files (recorded in the bundle; the dashboard shows it)")
+ap.add_argument("--no_extra", action="store_true",
+                help="ignore the lessons added in the dashboard (work/extra/); default: include them")
 a = ap.parse_args()
 
 df = load_dataset()
 df = df[df.fold >= 0].reset_index(drop=True)
 choice = json.loads((C.WORK / "fusion_choice.json").read_text()) if (C.WORK / "fusion_choice.json").exists() else {}
 F = pd.read_parquet(C.VIDEO_FEATURES) if C.VIDEO_FEATURES.exists() else None
+
+# lessons added in the dashboard: labels + out-of-sample text/video probabilities + video features (lt/extra.py)
+from lt.extra import load_extra  # noqa: E402
+
+XL, XF, xmeta = (None, None, []) if a.no_extra else load_extra()
+if XL is not None:
+    print(f"including {len(xmeta)} added lesson(s), {len(XL)} lines: " + ", ".join(m["video_name"] for m in xmeta))
+    if F is not None:
+        F = pd.concat([F, XF[[c for c in XF.columns if c in F.columns]]], ignore_index=True)
 sections = sorted(df.global_encoding.fillna("").astype(str).str.strip().str.lower().unique())
 
 from lt.rules import load_rules, rule_meta  # noqa: E402
@@ -51,8 +62,10 @@ for lab in a.label:
     rules = load_rules(lab, allow_draft=a.allow_draft)        # refuses drafts unless --allow-draft
     out = C.FINAL_DIR / lab
     out.mkdir(parents=True, exist_ok=True)
-    d = df[df[lab].notna()].reset_index(drop=True)
+    d = df[df[lab].notna()].reset_index(drop=True)    # the 48 episodes: text model (never refitted on added lessons)
     y = d[lab].astype(int).to_numpy()
+    dx = d if XL is None else pd.concat(               # + added lessons: video model, HMM
+        [d, XL[["line_id", "episode_id", "global_encoding", "is_teacher", lab]]], ignore_index=True)
     tcfg = a.text_config if a.text_config != "auto" else choice.get(lab, {}).get("text_config", "tfidf_lr")
     bundle = dict(label=lab, text_config=tcfg, sections=sections, n_lines=len(d), episodes=int(d.episode_id.nunique()),
                   rules_status=rules.get("status"), **{k: v for k, v in rule_meta(rules).items() if "sha" in k})
@@ -90,7 +103,7 @@ for lab in a.label:
     if F is not None and vcfg == "video_lgbm":
         from lt.video_features import feature_columns
         from lt.video_models import fit_lgbm
-        V = F.merge(d[["line_id", lab]], on="line_id")
+        V = F.merge(dx[["line_id", lab]], on="line_id")
         V = V[V.has_video]
         cols = feature_columns(F)
         if len(V) and V[lab].nunique() == 2:
@@ -117,12 +130,26 @@ for lab in a.label:
     bundle["video_config"] = vcfg if use_video else None
     if use_video:
         D = D.merge(pd.read_csv(vp)[["line_id", "p"]].rename(columns={"p": "p_video"}), on="line_id", how="left")
+    n_extra = 0
+    if XL is not None:
+        # an added lesson's stored probabilities are out-of-sample (scored before it was added). They are usable
+        # only if they came from the same text config; video ones only from the same video config (else no video).
+        Xs = XL[XL[f"text_config_{lab}"] == tcfg]
+        if len(Xs):
+            E = Xs[["line_id", "episode_id", "global_encoding", "is_teacher", lab]].assign(p_text=Xs[f"p_text_{lab}"])
+            if use_video:
+                E["p_video"] = np.where(Xs[f"video_config_{lab}"] == vcfg, Xs[f"p_video_{lab}"], np.nan)
+            D = pd.concat([D, E], ignore_index=True)
+            n_extra = int(Xs.episode_id.nunique())
+        if len(Xs) < len(XL):
+            print(f"  {lab}: {XL.episode_id.nunique() - n_extra} added lesson(s) scored with another text config "
+                  f"than {tcfg}: used for the video model and HMM only (re-add them after a new Run)")
     if F is not None and cue_cols:
         D = D.merge(F[["line_id"] + cue_cols], on="line_id", how="left")
     X, names = design(D, sections, cue_cols)
     st = fit_stacker(X, D[lab].astype(int).to_numpy())
     pickle.dump(st, open(out / "stacker.pkl", "wb"))
-    A, prior = transitions(d.assign(y=y))
+    A, prior = transitions(dx.assign(y=dx[lab].astype(int)))
     # threshold: from 20_fusion's out-of-fold fusion_hmm ONLY if that fusion used this same text config;
     # otherwise tuned on this stacker + HMM applied to the out-of-fold inputs (in-sample for the stacker: optimistic)
     fh = C.PREDS / f"{lab}__fusion_hmm.csv"
@@ -140,7 +167,9 @@ for lab in a.label:
         yy = np.concatenate([g[lab].to_numpy() for _, g in D.groupby("episode_id", sort=False)])
         thr, thr_src = tune_threshold(yy.astype(int), ph), "in-sample stacker + HMM (optimistic)"
     bundle.update(use_video=use_video, stacker_inputs=names, stacker_rows=len(D), hmm_A=A.tolist(), prior=prior,
-                  threshold=thr, threshold_source=thr_src)
+                  threshold=thr, threshold_source=thr_src, extra_lessons=n_extra,
+                  extra_lesson_keys=[m["key"] for m in xmeta], extra_lines=0 if XL is None else len(XL))
     (out / "bundle.json").write_text(json.dumps(bundle, indent=1, default=float))
-    print(f"{lab}: text={tcfg} video={bundle['video_config'] or 'none'} stacker on {len(D)} OOF rows, "
+    print(f"{lab}: text={tcfg} video={bundle['video_config'] or 'none'} stacker on {len(D)} OOF rows "
+          f"({n_extra} added lesson(s)), "
           f"threshold {thr:.3f} ({bundle['threshold_source']}) -> {out}")

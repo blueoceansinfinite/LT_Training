@@ -256,3 +256,23 @@ The run finished without errors, but parts of the `results.md` table were mislea
   added, so rel_circulating_among_groups was silently skipped. Fix: look up `S.columns` on every call; the test
   now asserts that column exists.
 - Open: for CON the dashboard should perhaps use text only (fusion PR-AUC 0.044 < lora_rules 0.106). User decision.
+
+### 2026-12-06 — Dashboard "Teach the model": add labelled lessons, retrain the final models
+- User decision: keep text + video for CON in the dashboard.
+- New `lt/extra.py` + dashboard tab "Teach the model" (new lessons processed with Run; refused for the 48 episodes):
+  codes come from time spans (table editor, "start from the model's predictions", or CSV/XLSX in long
+  Start|End|Theory or wide Start|End|BEH|COG|CON 0/1 format) or from an uploaded coding sheet. Spans are video time;
+  a line gets a code when its midpoint lies in a span, uncovered time = absent. "Add" stores work/extra/<hash>/
+  (lines + codes + the p_text/p_video/pred the current models gave BEFORE learning it + video features + meta with
+  F1/kappa before learning). "Retrain" runs 17_train_final.py.
+- 17_train_final.py includes work/extra by default (`--no_extra` to skip): the video model and the HMM are refitted
+  on 48 episodes + added lessons; the stacker gets the added lessons' stored probabilities (honest: scored before
+  they were added) when they came from the same text config (video p only from the same video config). The text
+  model is never refitted on added lessons (LoRA retraining is a multi-day GPU job); the threshold rule is unchanged.
+  Added lessons never enter the CV evaluation (21). infer.run now saves features.parquet and records video_config.
+- Bug caught by the new test: tfidf_lr was refitted on rows of added lessons (no window_text -> crash). Fix: `d`
+  (48 episodes, text model) and `dx` (+ added lessons, video model + HMM) are separate.
+- Tests: new tests/test_extra.py (time formats, long/wide spans, errors, midpoint + offset labelling);
+  test_video_fusion_chain adds a lesson, retrains (stacker rows +40, extra_lessons 1), scores again, checks that
+  results.csv still has n = 480, --no_extra, remove. Full suite 193 passed, 1 skipped. Real 17 rerun with no
+  added lessons: unchanged (19,088 stacker rows; thresholds 0.050 / 0.050 / 0.225).

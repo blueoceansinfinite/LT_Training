@@ -145,6 +145,35 @@ def test_video_fusion_chain(tmp_path):
         assert {"pred_behaviourism", "cues_cognitivism", "gestures"} <= set(out.columns)
         xl = infer.export_xlsx(out, tmp_path / "pred.xlsx")
         assert pd.read_excel(xl).shape[0] == len(lines)
+        # 'teach the model': codes for the new lesson -> added -> 17 refits on 48 episodes + it
+        from lt import extra
+        rows_before = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())["stacker_rows"]
+        spans = extra.normalise_spans(pd.DataFrame(dict(Start=["0:00", "1:00"], End=["1:00", "9:00"],
+                                                        Theory=["Behaviourism + Constructivism", "COG"])))
+        y = extra.spans_to_labels(out, spans, 0.0)
+        assert y.cognitivism.sum() > 0 and y.constructivism.sum() > 0
+        with pytest.raises(ValueError, match="48 coded episodes"):        # a training episode cannot be re-added
+            extra.save_lesson(tmp_path / "videos" / "3.mp4", out, info2, y, "test")
+        meta = extra.save_lesson(vid, out, info2, y, "test spans")
+        assert meta["lines"] == len(out) and meta["episode_id"] < 0
+        assert meta["before_learning"]["cognitivism"]["positives"] == int(y.cognitivism.sum())
+        L, XF, metas = extra.load_extra()
+        assert L.line_id.min() >= extra.LINE_ID_BASE and len(XF) == len(out) and len(metas) == 1
+        r = run("17_train_final.py", env, "--allow-draft")
+        assert "including 1 added lesson" in r.stdout
+        for lab in ("behaviourism", "cognitivism", "constructivism"):
+            b = json.loads((work / "final" / lab / "bundle.json").read_text())
+            assert b["extra_lessons"] == 1 and b["extra_lines"] == len(out)
+        b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
+        assert b["stacker_rows"] == rows_before + len(out)
+        out2, *_ = infer.run(vid, None, 0.0, None, "cpu")                 # retrained bundles still score
+        assert out2.p_cognitivism.between(0, 1).all()
+        run("21_evaluate.py", env, "--B", "20")                           # never part of the CV evaluation
+        assert pd.read_csv(work / "results.csv").n.max() == 480
+        run("17_train_final.py", env, "--allow-draft", "--no_extra")
+        assert json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())["extra_lessons"] == 0
+        extra.remove_lesson(meta["key"])
+        assert extra.list_lessons() == []
     finally:
         for k, v in old.items():
             if v is None:

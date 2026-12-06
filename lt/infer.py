@@ -379,6 +379,7 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
                       C.GROUP_ONSET_SEC, C.GROUP_CHANGE_SEC)
     F = df[["line_id"]].merge(F, on="line_id", how="left")
     F["has_video"] = F.has_video.fillna(False).astype(bool)
+    F.to_parquet(d / "features.parquet", index=False)          # kept for "teach the model" (lt/extra.py)
     for i, lab in enumerate(C.LABELS):
         b = load_bundle(lab)
         progress("text", 0.65 + 0.1 * i, f"text model {lab} ({b['text_config']})")
@@ -392,7 +393,9 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         rules = load_rules(lab, allow_draft=True)
         df[f"cues_{lab}"] = [", ".join(cue_hits(rules, t)) for t in df.text]
         info[f"{lab}_config"] = dict(text=b["text_config"], video=bool(b.get("use_video")), threshold=b["threshold"],
-                                     threshold_source=b.get("threshold_source"), rules_status=b.get("rules_status"))
+                                     threshold_source=b.get("threshold_source"), rules_status=b.get("rules_status"),
+                                     video_config=b.get("video_config") if b.get("use_video") else None,
+                                     extra_lessons=b.get("extra_lessons", 0))
     df["gestures"] = [gesture_summary(r) for _, r in F.iterrows()]
     df["has_video"] = F.has_video.to_numpy()
     progress("fusion", 1.0, "done")
