@@ -288,3 +288,9 @@ The run finished without errors, but parts of the `results.md` table were mislea
   COG 0.698/0.877, 0.694/0.855, 0.733/0.892; CON (5 positives) 0.767/0.069, 0.815/0.078, 0.753/0.109.
   200 lines from one fold: indicative only.
 - Disk: freed C: (HF models moved to D:\hf_cache, three unused unsloth models deleted).
+- Cause of the slow speed found (2026-12-07 04:11): NOT the full C: (fsr2 rerun with C: freed: 6.59 / 8.29 / 1.79
+  s/line). The Streamlit dashboard (running since 2026-12-05 23:40) held ~5 GB of VRAM; with this job's 20 GiB cap
+  that oversubscribes the 24 GB card and Windows (WDDM) spills GPU memory to system RAM. With the dashboard stopped:
+  `--label behaviourism --folds 0 --limit 50 --out_dir work/smoke/fsr3` -> 0.211 s/line, peak 14.32 GiB.
+  Rule: no dashboard (or other GPU process) during a GPU run. Projection for the full run: 19,088 lines x 3 LTs x
+  ~0.21 s = ~3.3 h + model load (one BEH measurement on 50 lines; COG/CON not re-measured).
