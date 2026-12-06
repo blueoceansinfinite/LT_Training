@@ -287,4 +287,4 @@ The run finished without errors, but parts of the `results.md` table were mislea
 - Same 200 lines, ROC-AUC / PR-AUC: BEH fewshot_rag 0.620/0.368, rag_rules 0.609/0.358, fewshot_rules 0.681/0.428;
   COG 0.698/0.877, 0.694/0.855, 0.733/0.892; CON (5 positives) 0.767/0.069, 0.815/0.078, 0.753/0.109.
   200 lines from one fold: indicative only.
-- Disk: freed C: (pip/HF caches; HF models moved to D:\hf_cache, three unused unsloth models deleted).
+- Disk: freed C: (HF models moved to D:\hf_cache, three unused unsloth models deleted).
