@@ -12,7 +12,7 @@ Read this file first, then `CLAUDE.md` (non-negotiables) and `CLAUDE_CODE_BRIEF.
 - Video side + fusion + dashboard (M1, M5-M8), see section 9: alignment (01b), YOLO-pose (10), gestures (11),
   QA overlays (12), video mining/evidence (13/14), per-line features (15), video models (16), final models (17),
   fusion + smoothing (20), inter-coder kappa (23), `dashboard/app.py`.
-- 184 pytest tests (1 skipped: origin/main name-valued Episode column, not adopted). They include the GPU code paths run on CPU with a tiny random Qwen2 model
+- 162 pytest tests. They include the GPU code paths run on CPU with a tiny random Qwen2 model
   (scoring, shared-prefix KV cache, 05, 06 train/crash/resume/score, 07).
 
 ## 2. What has NOT been verified (your first job)
@@ -142,17 +142,16 @@ first. No invented numbers in reports. If the brief looks wrong given the real d
 
 ## 9. Video, fusion and dashboard (M1, M5-M8)
 
-Setup once (already done in the GPU box's `.venv`: torch 2.11.0+cu128, torchvision 0.26.0+cu128):
-`pip install torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cu128` (pinned to match torch 2.11;
-an unpinned torchvision can replace the CUDA torch), then `pip install -r requirements-video.txt`, and ffmpeg on PATH
-(`winget install Gyan.FFmpeg`, new terminal). Afterwards confirm `python -c "import torch; print(torch.__version__, torch.cuda.is_available())"`
-still prints `2.11.0+cu128 True`.
+Setup once: `pip install torchvision --index-url https://download.pytorch.org/whl/cu128`, then
+`pip install -r requirements-video.txt`, and ffmpeg on PATH (`winget install Gyan.FFmpeg`, new terminal).
 Check: `ffmpeg -version`, `python -c "import ultralytics, lightgbm, streamlit, faster_whisper"`.
 
 Timeline from YOUR measurements: `python scripts/estimate_runtime.py` (hours left per config from finished folds).
 
-Never `git pull`/merge into the folder while a job runs. If 01b (alignment) is running, let it finish (results are
-saved after every episode), then continue with `.\run_video.ps1 -SkipAlign`. ASR caches (`work/align/asr/*.json`) stay valid.
+Safe order when 01b (alignment) is already running: let it finish (results are saved after every episode); do not
+`git pull` into the folder while a job runs; then `git checkout scripts/21_evaluate.py` (local .oof fix is upstream),
+`git stash; git pull --no-edit; git stash pop`, `pytest -q`, and continue with `.\run_video.ps1 -SkipAlign`.
+ASR caches (`work/align/asr/*.json`) from the running job stay valid.
 
 Order (`.\run_video.ps1` runs steps 1-2 and stops; `.\run_video.ps1 -Go` runs everything). **Never run pose while LoRA trains.**
 
