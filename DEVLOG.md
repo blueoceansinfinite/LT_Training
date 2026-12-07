@@ -294,3 +294,12 @@ The run finished without errors, but parts of the `results.md` table were mislea
   `--label behaviourism --folds 0 --limit 50 --out_dir work/smoke/fsr3` -> 0.211 s/line, peak 14.32 GiB.
   Rule: no dashboard (or other GPU process) during a GPU run. Projection for the full run: 19,088 lines x 3 LTs x
   ~0.21 s = ~3.3 h + model load (one BEH measurement on 50 lines; COG/CON not re-measured).
+
+## 2026-12-07 fewshot_rag_rules full run (6 folds, 3 LTs; user ran it, dashboard closed; finished 07:02)
+- `05_run_prompting.py --config fewshot_rag_rules --allow-draft`, then `21_evaluate.py` (n = 19,088 per LT).
+  Last fold (CON fold 5): 0.165 s/line, prompt tokens mean 2168 / max 2376, none trimmed, peak 14.83 GiB.
+- PR-AUC (fewshot_rag / fewshot_rules / rag_rules / lora_rules): BEH 0.546 / 0.559 / 0.523 / 0.732;
+  COG 0.905 / 0.902 / 0.899 / 0.932; CON 0.087 / 0.085 / 0.077 / 0.106.
+  F1 / kappa: BEH 0.634 / 0.163; COG 0.489 / 0.157; CON 0.162 / 0.150.
+- Reading: combining few-shot and retrieval adds little over either alone (within noise); it does not reach LoRA
+  on any LT, and fusion_hmm stays best for BEH (0.762) and COG (0.935). Fusion was NOT re-run with this config.
