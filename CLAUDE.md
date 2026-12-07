@@ -11,7 +11,7 @@ human-coded classroom episodes (transcript coding sheet + video). Text side: per
 classifiers built in stages (TF-IDF/embedding baselines → rule-JSON prompts → few-shot →
 RAG → QLoRA on Qwen2.5-14B-Instruct). Video side: pretrained YOLO-pose → interpretable
 gesture detectors → small per-LT classifiers. Then text+video fusion, temporal smoothing,
-grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked (stub only).
+grouped-CV evaluation, and a local web dashboard (FastAPI + React). Hi-Design validation is parked (stub only).
 
 ## Non-negotiables
 - **Three independent binary labels**, one model/prompt/adapter/RAG pool per LT. Never a 3-class label.
@@ -42,7 +42,7 @@ grouped-CV evaluation, and a Streamlit dashboard. Hi-Design validation is parked
 | M5 | pose + gesture detectors + QA overlays | code + tests; checked on a real 5-min slice (CPU); `gestures.json` GUESSES await user tuning |
 | M6 | video mining + visual-cue evidence + video models | code + tests (synthetic) |
 | M7 | fusion + smoothing + inter-coder kappa | code + tests (synthetic) |
-| M8 | dashboard | `dashboard/app.py`; data path tested |
+| M8 | dashboard | FastAPI `dashboard/server.py` + React page `dashboard/web` (built to `dist/`, committed); old Streamlit `app.py` kept until verified on GPU box; API tested |
 
 One milestone at a time; at the end of each: run all tests, show real outputs, list open issues,
 update this file, commit, stop.
@@ -54,7 +54,7 @@ pytest -q tests/test_ingest.py # ingest parsers only
 python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
 python scripts/status.py --watch 60   # progress of every stage; all GPU jobs resume when rerun
 .\run_video.ps1 [-Go]          # video -> fusion -> final models -> evaluation (HANDOFF.md section 9)
-streamlit run dashboard/app.py
+python dashboard/server.py     # dashboard on http://127.0.0.1:8501 (--demo: synthetic lesson, no data needed)
 ```
 
 ## Machines
@@ -83,3 +83,9 @@ streamlit run dashboard/app.py
 - Offsets: video_time = transcript_time + offset_sec, applied at feature time (15), so pose never reruns for new offsets.
 - YOLO is pretrained (not fine-tuned); gestures = rules on keypoints (`rules/gestures.json`, code never writes it).
   Camera is at the back: students seen from behind, so detectors compare each person with their own baseline.
+- Dashboard: `dashboard/views.py` computes every number the page shows (tested), including the activity chapters and
+  the review queue (display rules marked GUESS - tune there); the React page only draws. Pages: Lessons, Lesson
+  workspace, Review (replaces Teach: answers become per-line codes for `lt/extra.save_lesson`), Insights. Results are
+  saved by `dashboard/saved.py` in work/infer/<hash>/dashboard/ so processed lessons reopen without re-running.
+  Edit the page in `dashboard/web/src`, then `npm run build` (Mac) and commit `dist/`. `--demo` redirects all data
+  folders to `work/demo/` and uses synthetic lessons (`dashboard/demo.py`); Retrain is refused there.
