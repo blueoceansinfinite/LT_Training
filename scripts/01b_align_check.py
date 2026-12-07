@@ -64,6 +64,8 @@ def asr_for(video, vid, dur):
     if model is None:
         from faster_whisper import WhisperModel
         print(f"loading faster-whisper {a.asr_model} on {a.device} ({a.compute_type})", flush=True)
+        from lt.video_io import whisper_cuda_dlls
+        whisper_cuda_dlls()
         model = WhisperModel(a.asr_model, device=a.device, compute_type=a.compute_type)
     with tempfile.TemporaryDirectory() as td:
         segs = A.transcribe_windows(model, video, A.windows(dur, C.ALIGN_WINDOW_SEC), Path(td))

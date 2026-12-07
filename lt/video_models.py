@@ -37,10 +37,13 @@ def fit_lgbm(X, y, seed=42):
     return m
 
 
-def lgbm_cv(F, y, folds, cols, seed=42):
+def lgbm_cv(F, y, folds, cols, seed=42, return_contrib=False):
     """Per fold: fit on the other (non-negative) folds, predict fold k. Returns p (NaN for unused rows) and
-    mean |SHAP| per feature (LightGBM pred_contrib) over the test folds."""
+    mean |SHAP| per feature (LightGBM pred_contrib) over the test folds. With return_contrib=True also the
+    per-row SHAP matrix (rows x cols, log-odds units, NaN for rows not scored by a fitted model)."""
+    assert not set(cols) & {"line_id", "episode_id", "fold"}, "identifier columns passed as features"
     p = np.full(len(F), np.nan)
+    contrib_all = np.full((len(F), len(cols)), np.nan) if return_contrib else None
     shap_sum, n = np.zeros(len(cols)), 0
     X = F[cols].to_numpy(float)
     for k in sorted(set(folds[folds >= 0])):
@@ -55,4 +58,7 @@ def lgbm_cv(F, y, folds, cols, seed=42):
         contrib = m.booster_.predict(X[te], pred_contrib=True, num_threads=1)[:, :-1]
         shap_sum += np.abs(contrib).sum(0)
         n += len(te)
-    return p, pd.Series(shap_sum / max(n, 1), index=cols).sort_values(ascending=False)
+        if return_contrib:
+            contrib_all[te] = contrib
+    shap = pd.Series(shap_sum / max(n, 1), index=cols).sort_values(ascending=False)
+    return (p, shap, contrib_all) if return_contrib else (p, shap)

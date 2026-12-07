@@ -73,6 +73,36 @@ Rule files are `status: draft`. Full runs refuse drafts; `--allow-draft` is for 
 review and set `status: approved` (via `03_suggest_cues.py` -> human review -> `03b_apply_review.py`, or by hand).
 Never edit `rules/*.json` yourself.
 
+## 4b. Folds 1-5 (fold 0 done 2026-12-01; see DEVLOG.md)
+
+Run in your own PowerShell window, not a tool with a timeout. Every command can be rerun safely: finished folds are
+skipped and LoRA resumes from its last checkpoint. Settings MUST match fold 0 (`--max_train 6000`, default lr/accum/epochs,
+same rule files). `05`/`06` now refuse to start if they don't (DEVLOG 2026-12-01). Don't edit `rules/*.json` until all folds are done.
+
+```powershell
+cd D:\kviiisc_mp4data_48epi\LT_ICED\LT_Training
+.venv\Scripts\Activate.ps1
+$env:PYTHONUTF8 = "1"
+powercfg /change standby-timeout-ac 0          # no sleep during the run (undo afterwards: powercfg /change standby-timeout-ac 30)
+
+# A. prompting, folds 1-5, all 3 theories x 3 configs  (~5 h; fold 0 took ~1 h)
+python scripts/05_run_prompting.py --folds 1 2 3 4 5 --allow-draft
+python scripts/21_evaluate.py
+
+# B. LoRA, one fold at a time (3 theories x ~3.8 h = ~11.5 h per fold), evaluate after each fold
+foreach ($F in 1, 2, 3, 4, 5) {
+    foreach ($L in "behaviourism", "cognitivism", "constructivism") {
+        python scripts/06_lora_finetune.py --label $L --fold $F --max_train 6000 --allow-draft
+        if ($LASTEXITCODE -ne 0) { throw "LoRA failed: $L fold $F (rerun the same command to resume)" }
+    }
+    python scripts/21_evaluate.py
+}
+```
+
+Watch it from a second window: `python scripts/status.py --watch 60`, `nvidia-smi -l 10`,
+`Get-Content work\logs\lora_behaviourism_f1.log -Wait -Tail 30`. Close the `work\reports\errors_*.xlsx` workbooks before `21`.
+After each step, add a DEVLOG.md entry and commit.
+
 ## 5. Progress, checkpoints, resume (nothing should be lost)
 
 - Prompting (05): scores are saved every 512 lines (`work/cache/prompting/...`); a fold's predictions are

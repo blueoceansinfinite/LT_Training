@@ -12,7 +12,7 @@ import pandas as pd
 import config as C
 from _common import load_dataset
 from lt.dataset import fmt_line
-from lt.evaluate import evaluate
+from lt.evaluate import evaluate, point_metrics
 from lt.report import md_table
 from lt.rules import cue_hits, load_rules
 
@@ -26,6 +26,16 @@ ap.add_argument("--B", type=int, default=1000, help="bootstrap resamples (episod
 ap.add_argument("--preds_dir", default=str(C.PREDS))
 ap.add_argument("--top", type=int, default=50)
 a = ap.parse_args()
+LOCKED = []
+
+
+def save(write, path):
+    """Write one output; a file open in Excel (Windows locks it) is reported and skipped instead of crashing."""
+    try:
+        write(path)
+    except PermissionError:
+        LOCKED.append(Path(path).name)
+        print(f"WARNING: {Path(path).name} is open in another program (Excel?) - NOT updated. Close it and rerun.")
 
 df = load_dataset()
 info = df.set_index("line_id")
@@ -34,7 +44,7 @@ files = sorted(p for p in Path(a.preds_dir).glob("*__*.csv") if not p.name.endsw
 for path in files:
     label, cfg = path.stem.split("__")
     if "_limit" in cfg or "." in cfg:
-        continue                                         # smoke/partial runs never enter the table
+        continue        # smoke/partial runs and dotted names (e.g. '.oof' = our own output from a previous run)
     d = pd.read_csv(path)
     d["episode_id"] = d.line_id.map(info.episode_id)
     hd = d.line_id.map(info.fold) < 0
@@ -50,11 +60,11 @@ if not res:
 R = pd.DataFrame(res)
 R["_o"] = R.config.map(lambda c: ABLATION.index(c) if c in ABLATION else len(ABLATION))
 R = R.sort_values(["label", "_o", "config"]).drop(columns="_o")
-R.to_csv(C.WORK / "results.csv", index=False)
+save(lambda f: R.to_csv(f, index=False), C.WORK / "results.csv")
 PE = pd.concat(per_ep)
-PE.to_csv(C.WORK / "per_episode_kappa.csv", index=False)
+save(lambda f: PE.to_csv(f, index=False), C.WORK / "per_episode_kappa.csv")
 
-cols = ["config", "n", "prevalence", "F1", "F1_lo", "F1_hi", "precision", "recall", "kappa", "kappa_lo", "kappa_hi",
+cols = ["config", "folds", "n", "prevalence", "thr", "F1", "F1_lo", "F1_hi", "precision", "recall", "kappa", "kappa_lo", "kappa_hi",
         "ROC_AUC", "PR_AUC", "PR_AUC_lo", "PR_AUC_hi", "F1_fold_sd", "seg_F1", "folds_without_positives"]
 out = ["# Results (cross-validated, episode-grouped folds)", "",
        f"Thresholds for fold k tuned on the other folds only. 95% CIs: episode-clustered bootstrap (B={a.B}). "
@@ -66,11 +76,29 @@ ic = pd.read_csv(IC).set_index("label") if IC.exists() else None
 out += [("Human inter-coder kappa (ceiling): " + ", ".join(f"{l} {ic.loc[l, 'kappa_line']:.3f}" for l in ic.index)
          if ic is not None else "Human inter-coder kappa: not available (run scripts/23_intercoder_kappa.py with two "
          "coders' sheets)."), ""]
+partial = R[R.folds < C.N_FOLDS]
+if len(partial):
+    out += [f"**Warning: {len(partial)} row(s) cover fewer than {C.N_FOLDS} folds** "
+            f"({', '.join(sorted(set(partial.config)))}). They are scored on different lines from the full-CV rows "
+            "(compare n and prevalence), so rows are not directly comparable. Rows with 1 fold use a FIXED threshold "
+            "of 0.5 (nothing to tune on), so their F1/precision/recall/kappa are untuned: compare ROC_AUC/PR_AUC.", ""]
 for lab in C.LABELS:
     r = R[R.label == lab]
     if len(r):
         out += [f"## {lab}", "", md_table(r[[c for c in cols if c in r.columns]]), ""]
-(C.REPORTS / "results.md").write_text("\n".join(out), encoding="utf-8")
+        if C.N_FOLDS > 1 and len(r[r.folds < C.N_FOLDS]) and len(r[r.folds == C.N_FOLDS]):
+            f_sub = sorted(pd.read_csv(Path(a.preds_dir) / f"{lab}__{r[r.folds < C.N_FOLDS].config.iloc[0]}.csv",
+                                       usecols=["fold"]).fold.unique())
+            m_rows = []
+            for cfg in r.config:                  # every config restricted to the same folds -> same lines
+                o = pd.read_csv(Path(a.preds_dir) / f"{lab}__{cfg}.oof.csv")
+                o = o[o.fold.isin(f_sub)]
+                if len(o):
+                    pm = point_metrics(o.y.to_numpy(), o.p.to_numpy(), o.pred.to_numpy())
+                    m_rows.append(dict(config=cfg, n=len(o), ROC_AUC=pm["ROC_AUC"], PR_AUC=pm["PR_AUC"]))
+            out += [f"Same lines only (folds {[int(f) for f in f_sub]}), threshold-free metrics:", "",
+                    md_table(pd.DataFrame(m_rows)), ""]
+save(lambda f: f.write_text("\n".join(out), encoding="utf-8"), C.REPORTS / "results.md")
 
 try:
     import matplotlib
@@ -132,8 +160,16 @@ for lab in C.LABELS:
                              gesture_summary=gsum(t.line_id), reviewer_comment=""))
         sheets[kind] = pd.DataFrame(rows)
     xl = C.REPORTS / f"errors_{lab}__{best}.xlsx"
-    with pd.ExcelWriter(xl) as w:
-        for k, v in sheets.items():
-            v.to_excel(w, sheet_name=k, index=False)
+    try:
+        with pd.ExcelWriter(xl) as w:
+            for k, v in sheets.items():
+                v.to_excel(w, sheet_name=k, index=False)
+    except PermissionError:                       # workbook open in Excel (Windows locks it)
+        LOCKED.append(xl.name)
+        print(f"WARNING: {xl.name} is open in Excel - not updated. Close it and rerun 21_evaluate.py.")
+        continue
     print(f"error analysis: {xl}")
 print(f"results: {C.REPORTS / 'results.md'}")
+if LOCKED:
+    print(f"\nWARNING: {len(LOCKED)} output(s) NOT updated because they were open: {', '.join(LOCKED)}. "
+          "Close them and rerun 21_evaluate.py (24_compare_report.py reads results.csv).")

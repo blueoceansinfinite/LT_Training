@@ -40,11 +40,28 @@ def limit_gpu_memory(device, max_gpu_mem):
           f"{frac * total / 2**30:.1f} GiB for this process", flush=True)
 
 
+def avoid_math_sdpa(device):
+    """Windows torch wheels have no flash attention, and the memory-efficient SDPA kernel rejects grouped-query
+    attention (Qwen2.5-14B: 40 query / 8 KV heads). transformers asks for enable_gqa whenever a batch has no padding
+    mask (bs 1, equal-length batches, LoRA at bs 1), which then falls back to the math kernel: a full fp32
+    attention matrix (measured: 3.3 GiB per 2960-token sequence per layer vs 0.18 GiB). Repeating KV heads
+    instead keeps the memory-efficient kernel. Same result, only the kernel differs. Returns True if patched."""
+    import torch
+    if not str(device).startswith("cuda") or torch.backends.cuda.is_flash_attention_available():
+        return False
+    import transformers.integrations.sdpa_attention as S
+    S.use_gqa_in_sdpa = lambda *a, **k: False
+    return True
+
+
 def load_llm(name, device="cuda:0", max_gpu_mem=None, quant="4bit"):
     """quant='4bit' (NF4, CUDA) for real runs; quant='none' loads full precision (CPU tests with tiny models)."""
     import torch
     from transformers import AutoModelForCausalLM, AutoTokenizer
     limit_gpu_memory(device, max_gpu_mem)
+    if avoid_math_sdpa(device):
+        print("SDPA: no flash attention in this torch build -> GQA via repeated KV heads (memory-efficient kernel)",
+              flush=True)
     tok = AutoTokenizer.from_pretrained(name, padding_side="left")
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -122,12 +139,26 @@ def _expand_cache(cache, B):
     return DynamicCache.from_legacy_cache(tuple((k.repeat_interleave(B, 0), v.repeat_interleave(B, 0)) for k, v in legacy))
 
 
-def _plain(model, seqs, ids, pad_id, bs, log_every, t0, done, total):
+def token_batches(lengths, bs, max_batch_tokens):
+    """Longest-first batches of at most bs sequences AND at most max_batch_tokens padded tokens (>= 1 seq each).
+    Full ~3k-token prompts at bs 8 OOM a 14B model on a 17 GiB cap (seen on the RTX 4090), so plain scoring
+    is bounded by tokens, not only by count."""
+    order = np.argsort([-n for n in lengths], kind="stable")
+    out, i = [], 0
+    while i < len(order):
+        L = lengths[order[i]]                                  # longest in this batch (sorted) = padded width
+        k = max(1, min(bs, max_batch_tokens // max(L, 1))) if max_batch_tokens else bs
+        out.append(order[i:i + k])
+        i += k
+    return out
+
+
+def _plain(model, seqs, ids, pad_id, bs, log_every, t0, done, total, max_batch_tokens=None):
     import torch
+    import config as C
     out = np.zeros(len(seqs))
-    order = np.argsort([-len(s) for s in seqs])               # longest first: OOM shows up immediately
-    for b, i in enumerate(range(0, len(seqs), bs)):
-        idx = order[i:i + bs]
+    mbt = C.PLAIN_BATCH_TOKENS if max_batch_tokens is None else max_batch_tokens
+    for b, idx in enumerate(token_batches([len(s) for s in seqs], bs, mbt)):   # longest first: OOM shows up at once
         x, m = _pad_left([seqs[j] for j in idx], pad_id)
         x = torch.tensor(x, device=model.device)
         m = torch.tensor(m, device=model.device)

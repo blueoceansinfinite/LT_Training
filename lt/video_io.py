@@ -86,9 +86,37 @@ def extract_audio(path, out_wav, start=0.0, dur=None, sr=16000):
     cmd += ["-i", str(path)]
     if dur is not None:
         cmd += ["-t", f"{dur:.3f}"]
-    cmd += ["-vn", "-ac", "1", "-ar", str(sr), str(out_wav)]
+    cmd += ["-vn", "-ac", "1", "-ar", str(sr), "-c:a", "pcm_s16le", str(out_wav)]
     subprocess.run(cmd, check=True)
     return Path(out_wav)
+
+
+def whisper_cuda_dlls():
+    """Windows: let faster-whisper (ctranslate2) load cuBLAS 12 / cuDNN 9 from the CUDA torch wheel's own lib folder,
+    instead of installing nvidia-cublas-cu12 / nvidia-cudnn-cu12 (pip installs must never touch the CUDA torch).
+    No-op elsewhere or when torch has no such folder."""
+    import os
+    import sys
+    if sys.platform != "win32":
+        return
+    try:
+        import torch
+    except ImportError:
+        return
+    lib = Path(torch.__file__).parent / "lib"
+    if (lib / "cublas64_12.dll").exists() and str(lib) not in os.environ.get("PATH", ""):
+        os.environ["PATH"] = str(lib) + os.pathsep + os.environ.get("PATH", "")
+
+
+def read_wav(path):
+    """16-bit mono WAV (from extract_audio) -> float32 array in [-1, 1].
+    Passed to faster-whisper as an array so it never decodes files itself: faster-whisper 1.2.1's PyAV decoder calls
+    av.open(metadata_errors=...), which PyAV 19 rejects (TypeError)."""
+    import wave
+    with wave.open(str(path), "rb") as w:
+        assert w.getnchannels() == 1 and w.getsampwidth() == 2, f"{path}: expected 16-bit mono"
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2")
+    return x.astype(np.float32) / 32768.0
 
 
 class VideoWriter:

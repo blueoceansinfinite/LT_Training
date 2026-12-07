@@ -26,6 +26,26 @@ def save_preds(out_dir, label, cfg, new, meta=None):
         mf.write_text(json.dumps(m, indent=1, default=str))
 
 
+def setting_conflicts(out_dir, label, cfg, current, skip_folds=()):
+    """Folds of one result file must be produced with the same settings (rules, model, budgets, LoRA
+    hyper-parameters), otherwise the cross-validated table mixes different experiments.
+    Compares `current` {key: value} with what is stored for every already-saved fold not in skip_folds
+    (per-fold value first, else the file-level value). Returns [(fold, key, stored, now)]."""
+    mf = pred_path(out_dir, label, cfg).with_suffix(".meta.json")
+    if not mf.exists():
+        return []
+    m = json.loads(mf.read_text())
+    out = []
+    for f, fm in sorted(m.get("folds", {}).items()):
+        if int(f) in set(skip_folds):
+            continue
+        for k, now in current.items():
+            stored = fm.get(k, m.get(k))
+            if stored is not None and stored != now:
+                out.append((int(f), k, stored, now))
+    return out
+
+
 def done_folds(out_dir, label, cfg, expected_counts=None):
     """Folds already scored (resumability). If expected_counts {fold: n} is given, a fold only counts as
     done when all its lines are present."""

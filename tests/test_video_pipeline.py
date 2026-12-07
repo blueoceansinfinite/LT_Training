@@ -75,6 +75,20 @@ def test_video_fusion_chain(tmp_path):
     b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
     assert b["text_config"] == "tfidf_lr" and b["use_video"] and b["threshold_source"].startswith("out-of-fold")
     assert b["rules_status"] == "draft"
+    choice = json.loads((work / "fusion_choice.json").read_text())
+    for lab in ("behaviourism", "cognitivism", "constructivism"):    # final video model == the one fusion used
+        bl = json.loads((work / "final" / lab / "bundle.json").read_text())
+        assert bl["video_config"] == (choice[lab]["video_config"] or None)
+    # fusion on video_rules (as chosen for CON on the real data): the final model must use video_rules too and may
+    # borrow the out-of-fold threshold; forcing a different video model must NOT borrow it
+    run("20_fusion.py", env, "--label", "constructivism", "--video_config", "video_rules")
+    run("17_train_final.py", env, "--allow-draft", "--label", "constructivism", "--video_config", "video_lgbm")
+    b = json.loads((work / "final" / "constructivism" / "bundle.json").read_text())
+    assert b["video_config"] == "video_lgbm" and b["threshold_source"].startswith("in-sample")
+    run("17_train_final.py", env, "--allow-draft", "--label", "constructivism")
+    b = json.loads((work / "final" / "constructivism" / "bundle.json").read_text())
+    assert b["video_config"] == "video_rules" and b["video_rule_weights"] and "video_cols" not in b
+    assert b["threshold_source"].startswith("out-of-fold")
     run("21_evaluate.py", env, "--B", "20")
     res = pd.read_csv(work / "results.csv")
     assert {"video_lgbm", "fusion", "fusion_hmm"} <= set(res.config)
@@ -82,6 +96,17 @@ def test_video_fusion_chain(tmp_path):
     assert not any("." in c for c in res.config)
     run("21_evaluate.py", env, "--B", "20")
     assert set(pd.read_csv(work / "results.csv").config) == set(res.config)
+    # results.csv locked (open in Excel on Windows; read-only here): warn, keep going, still write results.md
+    import stat
+    rc = work / "results.csv"
+    md = work / "reports" / "results.md"
+    md.unlink()
+    os.chmod(rc, stat.S_IREAD)
+    try:
+        r = run("21_evaluate.py", env, "--B", "20")
+    finally:
+        os.chmod(rc, stat.S_IREAD | stat.S_IWRITE)
+    assert "results.csv is open" in r.stdout and "NOT updated" in r.stdout and md.exists()
 
     # dashboard data path, in-process with this work dir
     import importlib
@@ -108,15 +133,47 @@ def test_video_fusion_chain(tmp_path):
         (d / "pose" / "new_lesson.meta.json").write_text(json.dumps(meta))
         lines = pd.read_parquet(work / "lines.parquet")
         lines = lines[lines.episode_id == 3].drop(columns=["behaviourism", "cognitivism", "constructivism"])
-        sheet = tmp_path / "t.xlsx"
-        pd.DataFrame({"Global encoding": lines.global_encoding, "Speaker": lines.speaker, "Transcript": lines.text,
-                      "Time stamp": [f"0:{int(s) // 60:02d}:{int(s) % 60:02d}" for s in lines.start]}).to_csv(
-            d / "transcript.csv", index=False)
+        # cached faster-whisper segments + pyannote turns (raw labels), as transcribe() would have written them
+        pd.DataFrame({"start": lines.start, "end": lines.end, "text": lines.text}).to_csv(
+            d / "asr_segments.csv", index=False)
+        pd.DataFrame({"start": lines.start, "end": lines.end,
+                      "label": lines.speaker.map(lambda s: "SPK_" + s)}).to_csv(d / "diarization.csv", index=False)
         out, S2, ev2, info2 = infer.run(vid, None, 0.0, None, "cpu")
         assert len(out) == len(lines) and out.p_constructivism.between(0, 1).all()
+        assert info2["transcript_source"] == "transcription + pyannote diarization"
+        assert out.speaker.str.fullmatch(r"Speaker\d+").all() and info2["teacher_speaker"] == "Speaker1"
         assert {"pred_behaviourism", "cues_cognitivism", "gestures"} <= set(out.columns)
         xl = infer.export_xlsx(out, tmp_path / "pred.xlsx")
         assert pd.read_excel(xl).shape[0] == len(lines)
+        # 'teach the model': codes for the new lesson -> added -> 17 refits on 48 episodes + it
+        from lt import extra
+        rows_before = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())["stacker_rows"]
+        spans = extra.normalise_spans(pd.DataFrame(dict(Start=["0:00", "1:00"], End=["1:00", "9:00"],
+                                                        Theory=["Behaviourism + Constructivism", "COG"])))
+        y = extra.spans_to_labels(out, spans, 0.0)
+        assert y.cognitivism.sum() > 0 and y.constructivism.sum() > 0
+        with pytest.raises(ValueError, match="48 coded episodes"):        # a training episode cannot be re-added
+            extra.save_lesson(tmp_path / "videos" / "3.mp4", out, info2, y, "test")
+        meta = extra.save_lesson(vid, out, info2, y, "test spans")
+        assert meta["lines"] == len(out) and meta["episode_id"] < 0
+        assert meta["before_learning"]["cognitivism"]["positives"] == int(y.cognitivism.sum())
+        L, XF, metas = extra.load_extra()
+        assert L.line_id.min() >= extra.LINE_ID_BASE and len(XF) == len(out) and len(metas) == 1
+        r = run("17_train_final.py", env, "--allow-draft")
+        assert "including 1 added lesson" in r.stdout
+        for lab in ("behaviourism", "cognitivism", "constructivism"):
+            b = json.loads((work / "final" / lab / "bundle.json").read_text())
+            assert b["extra_lessons"] == 1 and b["extra_lines"] == len(out)
+        b = json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())
+        assert b["stacker_rows"] == rows_before + len(out)
+        out2, *_ = infer.run(vid, None, 0.0, None, "cpu")                 # retrained bundles still score
+        assert out2.p_cognitivism.between(0, 1).all()
+        run("21_evaluate.py", env, "--B", "20")                           # never part of the CV evaluation
+        assert pd.read_csv(work / "results.csv").n.max() == 480
+        run("17_train_final.py", env, "--allow-draft", "--no_extra")
+        assert json.loads((work / "final" / "cognitivism" / "bundle.json").read_text())["extra_lessons"] == 0
+        extra.remove_lesson(meta["key"])
+        assert extra.list_lessons() == []
     finally:
         for k, v in old.items():
             if v is None:

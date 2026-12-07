@@ -158,6 +158,10 @@ def evaluate(d, B=1000):
     o = oof_predictions(d)
     y, p, pr = o.y.to_numpy(), o.p.to_numpy(), o.pred.to_numpy()
     s = dict(n=len(o), folds=o.fold.nunique(), episodes=o.episode_id.nunique(), prevalence=float(y.mean()))
+    # With a single fold there are no "other folds" to tune on: the threshold falls back to 0.5 and
+    # F1/precision/recall/kappa are NOT tuned (ROC/PR-AUC are threshold-free and still comparable).
+    s["thr"] = ", ".join(f"{t:g}" for t in sorted(o.thr.unique()))
+    s["thr_tuned"] = bool(o.fold.nunique() > 1)
     s.update(point_metrics(y, p, pr))
     fold_f1 = [f1_score(g.y, g.pred, zero_division=0) for _, g in o.groupby("fold") if g.y.sum() > 0]
     s["F1_fold_sd"] = float(np.std(fold_f1)) if fold_f1 else np.nan

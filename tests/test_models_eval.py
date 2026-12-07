@@ -136,6 +136,25 @@ def test_evaluate_with_fold_without_positives():
     assert len(pe) == 10
 
 
+def test_single_fold_threshold_is_flagged_untuned():
+    d = pd.DataFrame(dict(line_id=np.arange(40), fold=0, y=np.r_[np.zeros(20), np.ones(20)].astype(int),
+                          p=np.linspace(0, .3, 40), episode_id=np.repeat(np.arange(4), 10)))
+    s, _, o = evaluate(d, B=20)
+    assert s["thr"] == "0.5" and s["thr_tuned"] is False and (o.pred == 0).all()
+
+
+def test_setting_conflicts_between_folds(tmp_path):
+    from lt.preds import setting_conflicts
+    a = pd.DataFrame(dict(line_id=[1, 2], fold=0, y=[0, 1], p=[.1, .9]))
+    save_preds(tmp_path, "behaviourism", "lora_rules", a,
+               meta=dict(rules_sha256="old", folds={0: dict(max_train=6000, rules_sha256="old")}))
+    assert setting_conflicts(tmp_path, "behaviourism", "lora_rules", dict(max_train=6000, rules_sha256="old")) == []
+    c = setting_conflicts(tmp_path, "behaviourism", "lora_rules", dict(max_train=0, rules_sha256="new"))
+    assert {(f, k) for f, k, *_ in c} == {(0, "max_train"), (0, "rules_sha256")}
+    assert setting_conflicts(tmp_path, "behaviourism", "lora_rules", dict(max_train=0), skip_folds=[0]) == []
+    assert setting_conflicts(tmp_path, "behaviourism", "missing", dict(max_train=0)) == []
+
+
 def test_save_preds_merge_and_done(tmp_path):
     a = pd.DataFrame(dict(line_id=[1, 2], fold=0, y=[0, 1], p=[.1, .9]))
     save_preds(tmp_path, "cognitivism", "x", a, meta=dict(folds={0: dict(n=2)}, rules_sha256="abc"))

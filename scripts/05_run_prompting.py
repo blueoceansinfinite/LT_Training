@@ -11,10 +11,10 @@ from pathlib import Path
 
 import _common  # noqa: F401
 import config as C
-from _common import add_gpu_args, get_logger, load_dataset, name_map
+from _common import add_gpu_args, get_logger, load_dataset, name_map, refuse_mixed
 from lt.dataset import train_test_idx
 from lt.llm import counter, load_llm, peak_mem_gib, renderer
-from lt.preds import done_folds, save_preds
+from lt.preds import done_folds, save_preds, setting_conflicts
 from lt.prompting import CONFIGS, mined_for_fold, run_fold
 from lt.rules import load_rules, rule_meta, unmapped_sources
 
@@ -45,6 +45,14 @@ if {"rag_rules", "fewshot_rag_rules"} & set(a.config):
     from lt.embed import load_or_build
     E, _ = load_or_build(df, C.WORK, C.EMB)
 
+for cfg in a.config:                       # refuse before the (slow) model load
+    for lab in a.label:
+        name = cfg + ("_mined" if a.mined else "") + (f"_limit{a.limit}" if a.limit else "")
+        refuse_mixed(setting_conflicts(out, lab, name, dict(model=a.model, max_prompt_tokens=C.MAX_PROMPT_TOKENS_INFER,
+                                                            **rule_meta(rules[lab])),
+                                       skip_folds=a.folds if a.force else []),
+                     log, a.allow_mixed, f"{lab} {name}")
+
 tok, model, ids = load_llm(a.model, a.device, a.max_gpu_mem, a.quant)
 render, count = renderer(tok), counter(tok)
 
@@ -66,6 +74,7 @@ for cfg in a.config:
                                    cache_dir=C.WORK / "cache" / "prompting" / f"{lab}__{name}__{rule_meta(rules[lab])['rules_sha256']}" / f"fold{f}",
                                    progress_name=f"prompting__{lab}__{name}", log=log.info)
             meta["peak_gpu_gib"] = peak_mem_gib()
+            meta.update(rule_meta(rules[lab]), model=a.model, max_prompt_tokens=C.MAX_PROMPT_TOKENS_INFER)  # per fold
             save_preds(out, lab, name, preds, meta=dict(**rule_meta(rules[lab]), model=a.model,
                                                         max_prompt_tokens=C.MAX_PROMPT_TOKENS_INFER, folds={f: meta}))
             import shutil

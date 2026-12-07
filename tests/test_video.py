@@ -178,6 +178,30 @@ def test_line_features_windows_and_offset():
     assert F.loc[1, "act_cue_A_hit"] == 1.0
 
 
+def test_lesson_relative_group_features():
+    from lt.video_features import add_lesson_relative
+    n = 600
+    # lab-table room: clusters all lesson -> nothing relative to the lesson
+    seat = pd.DataFrame(dict(group_cluster=[1.0] * n, mass_movement=[0.0] * n, teacher_circulating=[0.0] * n))
+    a = add_lesson_relative(seat, onset_sec=120, change_sec=60)
+    assert (a.rel_group_cluster == 0).all() and (a.group_rise.abs() < 1e-9).all() and a.group_after_move.sum() == 0
+    # rows lesson: students move at 300 s, groups form 310-600 s, teacher circulates among them from 400 s
+    g = [0.0] * 310 + [1.0] * 290
+    mv = [0.0] * n
+    mv[300] = 1.0
+    circ = [0.0] * 400 + [1.0] * 200
+    b = add_lesson_relative(pd.DataFrame(dict(group_cluster=g, mass_movement=mv, teacher_circulating=circ)), 120, 60)
+    assert b.rel_group_cluster[100] < 0 < b.rel_group_cluster[500]
+    assert b.group_after_move[[310, 419]].tolist() == [1.0, 1.0] and b.group_after_move[[200, 421]].tolist() == [0, 0]
+    assert b.group_rise[309] > 0.9 and abs(b.group_rise[100]) < 1e-9
+    assert b.circulating_among_groups[[350, 450]].tolist() == [0.0, 1.0]
+    # NaN seconds (no pose) stay NaN, not 0
+    c = add_lesson_relative(pd.DataFrame(dict(group_cluster=[1.0, np.nan, 0.0], mass_movement=[0.0, 0.0, 0.0],
+                                              teacher_circulating=[1.0, 1.0, 1.0])))
+    assert "rel_circulating_among_groups" in c
+    assert np.isnan(c.group_after_move[1]) and np.isnan(c.rel_group_cluster[1]) and c.rel_group_cluster[0] == 0.5
+
+
 # ------------------------------------------------------------------ mining statistics
 
 def test_gesture_stats_or_and_mh():
@@ -256,6 +280,19 @@ def test_lgbm_cv_no_leakage():
     p2, _ = lgbm_cv(F, y2, folds, ["a", "b"])
     np.testing.assert_allclose(p1[folds == 1], p2[folds == 1])
     assert shap.index[0] == "a"
+    p3, shap3, contrib = lgbm_cv(F, y, folds, ["a", "b"], return_contrib=True)
+    np.testing.assert_allclose(p3, p1)
+    assert contrib.shape == (n, 2) and np.isfinite(contrib).all()
+    assert np.corrcoef(F.a, contrib[:, 0])[0, 1] > 0.5          # signed SHAP follows the feature's direction
+
+
+def test_feature_columns_exclude_identifiers():
+    """line_id starts with 'line_' like the line-window features; it must never be a model input
+    (it encodes episode and position, and was the top SHAP feature before this fix)."""
+    from lt.video_features import feature_columns
+    F = pd.DataFrame(columns=["line_id", "episode_id", "fold", "has_video", "line_coverage", "act_coverage",
+                              "line_writing_mean", "act_writing_mean", "act_cue_BEH-V1_hit"])
+    assert feature_columns(F) == ["line_writing_mean", "act_writing_mean", "act_cue_BEH-V1_hit"]
 
 
 def test_video_rules_direction():
@@ -367,3 +404,16 @@ def test_frames_reader_survives_noisy_stderr(tmp_path):
     from lt import video_io
     src = inspect.getsource(video_io.frames) + inspect.getsource(video_io.VideoWriter)
     assert "stderr=subprocess.PIPE" not in src
+
+
+def test_read_wav_gives_float_array(tmp_path):
+    """faster-whisper gets an array, never a path (its PyAV decoder breaks with PyAV 19)."""
+    import wave
+    import numpy as np
+    from lt.video_io import read_wav
+    x = (np.sin(np.linspace(0, 100, 16000)) * 20000).astype("<i2")
+    with wave.open(str(tmp_path / "a.wav"), "wb") as w:
+        w.setnchannels(1), w.setsampwidth(2), w.setframerate(16000), w.writeframes(x.tobytes())
+    y = read_wav(tmp_path / "a.wav")
+    assert y.dtype == np.float32 and len(y) == 16000 and np.abs(y).max() <= 1.0
+    assert np.allclose(y * 32768.0, x)

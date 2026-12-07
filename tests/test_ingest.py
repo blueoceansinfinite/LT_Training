@@ -335,11 +335,13 @@ def test_episode_column_single_header():
     df, D = I.parse_rows(rows)
     assert D["episode_method"] == "episode_column"
     assert df.groupby("episode_id").size().to_dict() == {1: 3, 2: 1, 3: 1}
-    assert D["episode_column_blank_rows"] == [3]
+    assert D["episode_cell_problems"] == [dict(row=3, value=None, inherited=1)]   # blank -> inherited
     assert [m["episode"] for m in D["crosscheck"]["markers_without_reset"]] == [2]
     assert "x_episode" not in df.columns
 
 
+@pytest.mark.skip(reason="origin/main behaviour (name-valued Episode column -> ids in order of appearance) "
+                         "was not adopted in the merge: m4-full-cv ingest wins (validated on the real sheet)")
 def test_episode_column_with_names():
     h = ["Speaker", "Transcript", "Time stamp", "Behaviourism", "Cognitivism", "Constructivism", "Episode name"]
     rows = [tuple(h), ("Speaker1", "a", "0:00:01", 1, 0, 0, "20220817_124545_11b_chem_tr"),

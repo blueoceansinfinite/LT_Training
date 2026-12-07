@@ -27,7 +27,7 @@ Step "scripts/07_smoke_test.py"                 # must be GREEN before anything 
 
 Step "scripts/05_run_prompting.py --folds 0"
 foreach ($L in "behaviourism", "cognitivism", "constructivism") {
-    Step "scripts/06_lora_finetune.py --label $L --fold 0"
+    Step "scripts/06_lora_finetune.py --label $L --fold 0 --max_train 6000"
 }
 StepNoExtra "scripts/21_evaluate.py"
 
@@ -39,7 +39,7 @@ Step "scripts/05_run_prompting.py"
 Step "scripts/05_run_prompting.py --mined"
 foreach ($F in 1, 2, 3, 4, 5) {
     foreach ($L in "behaviourism", "cognitivism", "constructivism") {
-        Step "scripts/06_lora_finetune.py --label $L --fold $F"
+        Step "scripts/06_lora_finetune.py --label $L --fold $F --max_train 6000"
     }
 }
 StepNoExtra "scripts/21_evaluate.py"

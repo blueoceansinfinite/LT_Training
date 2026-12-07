@@ -63,12 +63,70 @@ def _table_to_lines(t):
     return df
 
 
+def diarize(wav, dev, log=print):
+    """pyannote speaker diarization of a 16 kHz mono WAV -> DataFrame start, end, label (one speaker per moment).
+    None when pyannote.audio or the gated model is unavailable (the caller then labels every line Speaker1)."""
+    import os
+    try:
+        import torch
+        from pyannote.audio import Pipeline
+    except ImportError:
+        log("pyannote.audio is not installed (pip install pyannote.audio==4.0.4): no diarization, "
+            "every line is Speaker1")
+        return None
+    from lt.video_io import read_wav
+    tok = os.environ.get("HF_TOKEN") or os.environ.get("HUGGINGFACE_TOKEN") or True
+    try:
+        try:
+            pipe = Pipeline.from_pretrained(C.DIARIZATION_MODEL, token=tok)              # pyannote >= 4
+        except TypeError:
+            pipe = Pipeline.from_pretrained(C.DIARIZATION_MODEL, use_auth_token=tok)     # pyannote 3.x
+    except Exception as e:                                                               # network / auth
+        log(f"pyannote could not load {C.DIARIZATION_MODEL} ({e}): no diarization, every line is Speaker1")
+        return None
+    if pipe is None:                                  # gated model, licence not accepted for this token
+        log(f"pyannote: accept the licence at https://hf.co/{C.DIARIZATION_MODEL} and set HF_TOKEN "
+            "(or `huggingface-cli login`): no diarization, every line is Speaker1")
+        return None
+    pipe.to(torch.device(dev))
+    log(f"diarizing with {C.DIARIZATION_MODEL} on {dev}")
+    x = torch.from_numpy(read_wav(wav)).unsqueeze(0)  # preloaded waveform: avoids pyannote's torchcodec decoder
+    out = pipe({"waveform": x, "sample_rate": 16000})
+    ann = getattr(out, "exclusive_speaker_diarization", out)   # 4.x DiarizeOutput | 3.x Annotation
+    return pd.DataFrame([(t.start, t.end, str(lab)) for t, _, lab in ann.itertracks(yield_label=True)],
+                        columns=["start", "end", "label"])
+
+
+def assign_speakers(segs, turns):
+    """segs: DataFrame start, end (ASR segments). turns: DataFrame start, end, label (diarization).
+    Each segment gets the speaker with the most overlap (nearest turn if none overlaps). Raw labels are renamed
+    Speaker1, Speaker2, ... by total talk time, so Speaker1 = the person who talks most (usually the teacher),
+    matching the coding sheet's convention."""
+    if turns is None or not len(turns):
+        return ["Speaker1"] * len(segs)
+    talk = (turns.end - turns.start).groupby(turns.label).sum().sort_values(ascending=False, kind="stable")
+    name = {lab: f"Speaker{i + 1}" for i, lab in enumerate(talk.index)}
+    ts, te, tl = turns.start.to_numpy(float), turns.end.to_numpy(float), turns.label.to_numpy()
+    out = []
+    for s, e in zip(segs.start.astype(float), segs.end.astype(float)):
+        ov = np.clip(np.minimum(te, e) - np.maximum(ts, s), 0, None)
+        if ov.max() > 0:
+            per = pd.Series(ov).groupby(tl).sum()
+            out.append(name[per.idxmax()])
+        else:
+            mid = (s + e) / 2
+            out.append(name[tl[np.argmin(np.minimum(abs(ts - mid), abs(te - mid)))]])
+    return out
+
+
 def transcribe(video, d, log=print):
     """1) the user's existing transcribe.py (LT_TRANSCRIBE_PY), if it exposes transcribe()/transcribe_video()/run()
     returning a DataFrame (or a path to an xlsx/csv) with Global encoding | Speaker | Transcript | Time stamp;
-    2) fallback: faster-whisper segments, one line each, speaker 'Speaker1' (no diarization)."""
-    out = d / "transcript.csv"
-    if out.exists():
+    2) fallback: faster-whisper segments, one line each, speakers from pyannote diarization (Speaker1 = most talk);
+    without pyannote every line is Speaker1. ASR segments and diarization are cached separately, so installing
+    pyannote later only reruns diarization."""
+    out = d / "transcript_module.csv"
+    if C.TRANSCRIBE_MODULE and out.exists():
         return pd.read_csv(out, keep_default_na=False)
     t = None
     if C.TRANSCRIBE_MODULE and Path(C.TRANSCRIBE_MODULE).exists():
@@ -84,21 +142,39 @@ def transcribe(video, d, log=print):
                 if isinstance(r, pd.DataFrame):
                     t = r
                 break
-    if t is None:
-        from faster_whisper import WhisperModel
+    if t is not None:
+        t.to_csv(out, index=False)
+        return t
 
-        from lt.video_io import extract_audio
-        import torch
-        dev = "cuda" if torch.cuda.is_available() else "cpu"
-        log(f"transcribing with faster-whisper {C.ASR_MODEL} on {dev} (no diarization: every line is Speaker1)")
-        wav = extract_audio(video, d / "audio.wav")
+    from lt.video_io import extract_audio, read_wav, whisper_cuda_dlls
+    import torch
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    seg_csv, dia_csv, wav = d / "asr_segments.csv", d / "diarization.csv", d / "audio.wav"
+    if seg_csv.exists():
+        segs = pd.read_csv(seg_csv, keep_default_na=False)
+    else:
+        from faster_whisper import WhisperModel
+        log(f"transcribing with faster-whisper {C.ASR_MODEL} on {dev}")
+        extract_audio(video, wav)
+        whisper_cuda_dlls()
         m = WhisperModel(C.ASR_MODEL, device=dev, compute_type="float16" if dev == "cuda" else "int8")
-        segs, _ = m.transcribe(str(wav), language="en", vad_filter=True)
-        t = pd.DataFrame([{"Global encoding": "", "Speaker": "Speaker1", "Transcript": s.text.strip(),
-                           "Time stamp": _fmt_ts(s.start)} for s in segs])
-        wav.unlink(missing_ok=True)
-    t.to_csv(out, index=False)
-    return t
+        it, _ = m.transcribe(read_wav(wav), language="en", vad_filter=True)
+        segs = pd.DataFrame([(s.start, s.end, s.text.strip()) for s in it], columns=["start", "end", "text"])
+        segs.to_csv(seg_csv, index=False)
+    if dia_csv.exists():
+        turns = pd.read_csv(dia_csv, keep_default_na=False, dtype={"label": str})
+    else:
+        if not wav.exists():
+            extract_audio(video, wav)
+        turns = diarize(wav, dev, log)
+        if turns is not None:
+            turns.to_csv(dia_csv, index=False)
+    wav.unlink(missing_ok=True)
+    spk = assign_speakers(segs, turns)
+    if turns is not None:
+        log(f"diarization: {len(set(spk))} speakers; Speaker1 (most talk) = teacher by default")
+    return pd.DataFrame({"Global encoding": "", "Speaker": spk, "Transcript": segs.text,
+                         "Time stamp": [_fmt_ts(s) for s in segs.start]})
 
 
 def prepare(lines, teacher=None):
@@ -109,7 +185,9 @@ def prepare(lines, teacher=None):
             df[c] = v
     if "is_teacher" not in df or teacher:
         sp = df.loc[~df.is_annotation, "speaker"]
-        teacher = teacher or (sp.mode().iloc[0] if len(sp) else "Speaker1")
+        if not teacher:          # sheet convention Speaker1 = teacher (as in training); else the most frequent speaker
+            teacher = C.DEFAULT_TEACHER_SPEAKER if (sp == C.DEFAULT_TEACHER_SPEAKER).any() or not len(sp) \
+                else sp.mode().iloc[0]
         df["is_teacher"] = (df.speaker == teacher) & ~df.is_annotation
     df["ctx_before"], df["ctx_after"] = context_lists(df, C.CONTEXT)
     df["target_text"] = [fmt_line(s, t, n) for s, t, n in zip(df.speaker, df.text, df.annotation)]
@@ -228,7 +306,11 @@ def text_scores(df, label, b, d, device="cuda:0", log=print):
 def video_scores(F, label, b):
     if not b.get("use_video"):
         return np.full(len(F), np.nan)
-    import lightgbm as lgb
+    if b.get("video_config") == "video_rules":                   # no model file: weights live in the bundle
+        from lt.video_models import video_rules_p
+        p, _ = video_rules_p(F, b["video_rule_weights"])
+        return np.where(F.has_video.to_numpy(), p, np.nan)
+    import lightgbm as lgb                                        # video_lgbm (also bundles written before video_config)
     bst = lgb.Booster(model_file=str(C.FINAL_DIR / label / "video_lgbm.txt"))
     X = F.reindex(columns=b["video_cols"]).to_numpy(float)
     p = bst.predict(X, num_threads=1)
@@ -268,7 +350,8 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         info["transcript_source"] = "uploaded coding sheet"
     else:
         lines = _table_to_lines(transcribe(video, d, log))
-        info["transcript_source"] = "transcription"
+        info["transcript_source"] = ("transcription + pyannote diarization" if (d / "diarization.csv").exists()
+                                     else "transcription")
     df, info["teacher_speaker"] = prepare(lines, teacher)
     progress("pose", 0.1, f"pose + tracking ({len(df)} lines)")
     if device.startswith("cuda"):
@@ -292,9 +375,11 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         persons.to_parquet(d / "persons.parquet", index=False)
         (d / "overlay.mp4").unlink(missing_ok=True)        # overlay shows the old gesture labels
     progress("features", 0.6, "per-line video features")
-    F = line_features(df[["line_id", "start", "end"]], S, offset, C.LINE_PAD_SEC, C.ACTIVITY_WIN_SEC)
+    F = line_features(df[["line_id", "start", "end"]], S, offset, C.LINE_PAD_SEC, C.ACTIVITY_WIN_SEC,
+                      C.GROUP_ONSET_SEC, C.GROUP_CHANGE_SEC)
     F = df[["line_id"]].merge(F, on="line_id", how="left")
     F["has_video"] = F.has_video.fillna(False).astype(bool)
+    F.to_parquet(d / "features.parquet", index=False)          # kept for "teach the model" (lt/extra.py)
     for i, lab in enumerate(C.LABELS):
         b = load_bundle(lab)
         progress("text", 0.65 + 0.1 * i, f"text model {lab} ({b['text_config']})")
@@ -308,7 +393,9 @@ def run(video, sheet=None, offset=0.0, teacher=None, device="cuda:0", progress=l
         rules = load_rules(lab, allow_draft=True)
         df[f"cues_{lab}"] = [", ".join(cue_hits(rules, t)) for t in df.text]
         info[f"{lab}_config"] = dict(text=b["text_config"], video=bool(b.get("use_video")), threshold=b["threshold"],
-                                     threshold_source=b.get("threshold_source"), rules_status=b.get("rules_status"))
+                                     threshold_source=b.get("threshold_source"), rules_status=b.get("rules_status"),
+                                     video_config=b.get("video_config") if b.get("use_video") else None,
+                                     extra_lessons=b.get("extra_lessons", 0))
     df["gestures"] = [gesture_summary(r) for _, r in F.iterrows()]
     df["has_video"] = F.has_video.to_numpy()
     progress("fusion", 1.0, "done")

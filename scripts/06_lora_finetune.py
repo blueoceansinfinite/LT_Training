@@ -23,11 +23,11 @@ import numpy as np
 import pandas as pd
 
 import config as C
-from _common import add_gpu_args, get_logger, load_dataset
+from _common import add_gpu_args, get_logger, load_dataset, refuse_mixed
 from lt.dataset import train_test_idx
 from lt.lora import (accumulation_groups, choose_val_episode, class_weights, eval_every, length_grouped_batches,
                      subsample_train, total_steps)
-from lt.preds import done_folds, save_preds
+from lt.preds import done_folds, save_preds, setting_conflicts
 from lt.prompts import PromptBuilder
 from lt.rules import load_rules, rule_meta
 
@@ -78,6 +78,12 @@ from lt.prompting import chunked_score  # noqa: E402
 
 torch.manual_seed(C.SEED)
 rules = load_rules(a.label, allow_draft=a.allow_draft)
+refuse_mixed(setting_conflicts(out / "preds", a.label, tag,
+                               dict(model=a.model, max_train=a.max_train, epochs=a.epochs, accum=a.accum, lr=a.lr,
+                                    bs=a.bs, compact_rules=a.compact_rules, max_prompt_tokens=C.MAX_PROMPT_TOKENS,
+                                    lora_r=C.LORA_R, lora_alpha=C.LORA_ALPHA, **rule_meta(rules)),
+                               skip_folds=[a.fold]),
+             log, a.allow_mixed, f"{a.label} {tag} fold {a.fold}")
 val_ep = a.val_episode if a.val_episode is not None else choose_val_episode(df, tr_all, a.label)
 ep = df.episode_id.to_numpy()
 assert val_ep in set(ep[tr_all]), f"validation episode {val_ep} is not a training episode of fold {a.fold}"

@@ -104,6 +104,9 @@ LORA_EPOCHS = 1
 LORA_MAX_POS_WEIGHT = 5.0        # mild class reweighting: w1 = min(sqrt(neg/pos), this)
 LORA_MAX_TRAIN = 0               # 0 = all training lines; e.g. 6000 = stratified subsample (rare positives kept)
 MAX_GPU_MEM = "20GiB"            # GPU is shared; leave headroom
+# Plain (non-prefix-cached) scoring: padded tokens per forward pass. bs 8 x ~3k tokens OOMed at a 17 GiB cap on the
+# RTX 4090 (14B 4-bit). 6144 = 2 full 3072-token prompts. GUESS - tune with the smoke test's peak memory.
+PLAIN_BATCH_TOKENS = int(os.environ.get("LT_PLAIN_BATCH_TOKENS", 6144))
 
 # ---------- video (later milestones) ----------
 VIDEO_FPS = 2
@@ -111,10 +114,13 @@ POSE_WEIGHTS = "yolo11m-pose.pt"
 POSE_IMGSZ = 1280
 LINE_PAD_SEC = 1
 ACTIVITY_WIN_SEC = 30
+GROUP_ONSET_SEC = 120            # GUESS - tune: group clusters within this many s after mass movement = groups formed
+GROUP_CHANGE_SEC = 60            # GUESS - tune: group_rise compares group share in the next vs previous N s
 
 # ---------- A/V alignment (M1) ----------
 ALIGN_DIR = WORK / "align"
 ASR_MODEL = "large-v3"           # faster-whisper
+DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"   # dashboard, no sheet; gated: needs HF_TOKEN
 ALIGN_WINDOW_SEC = 300           # three windows per video (start / middle / end)
 ALIGN_MIN_RATIO = 80             # rapidfuzz token_set_ratio threshold (brief)
 ALIGN_MIN_WORDS = 4              # GUESS - tune: shorter lines match anything
