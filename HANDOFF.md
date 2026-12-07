@@ -144,7 +144,7 @@ first. No invented numbers in reports. If the brief looks wrong given the real d
 
 Setup once: `pip install torchvision --index-url https://download.pytorch.org/whl/cu128`, then
 `pip install -r requirements-video.txt`, and ffmpeg on PATH (`winget install Gyan.FFmpeg`, new terminal).
-Check: `ffmpeg -version`, `python -c "import ultralytics, lightgbm, streamlit, faster_whisper"`.
+Check: `ffmpeg -version`, `python -c "import ultralytics, lightgbm, fastapi, uvicorn, faster_whisper"`.
 
 Timeline from YOUR measurements: `python scripts/estimate_runtime.py` (hours left per config from finished folds).
 
@@ -166,7 +166,7 @@ Order (`.\run_video.ps1` runs steps 1-2 and stops; `.\run_video.ps1 -Go` runs ev
 | 7 | `20_fusion.py [--extra_text fewshot_rag_rules]` | needs a text config that covers ALL 6 folds (auto-picks the best one, e.g. tfidf_lr/emb_lr if LoRA only has fold 0). Adds fusion, fusion_roll, fusion_hmm; with `--extra_text` also fusion_multi* (two text sources, e.g. LoRA + fewshot+RAG). |
 | 8 | `17_train_final.py --allow-draft [--text_config lora_rules / fewshot_rag_rules]` | frozen models in `work/final/<LT>/` for the dashboard (lora_rules = fold-0 adapter; fewshot_rag_rules = base Qwen + retrieval from all 48 episodes). Threshold source recorded in bundle.json. |
 | 9 | `21_evaluate.py` | full ablation table incl. video and fusion rows. |
-| 10 | `streamlit run dashboard/app.py` | pick a video, Run. Training episodes default to cross-validated predictions. |
+| 10 | `python dashboard/server.py` then open http://127.0.0.1:8501 | pick a video, Run. Training episodes default to cross-validated predictions. The page is prebuilt (`dashboard/web/dist`), so no Node is needed here. The old `streamlit run dashboard/app.py` still works. |
 
 Verified on the Mac (CPU): pose + tracking + gestures + QA on a real 5-minute slice of `20220817 Math 12A`
 (camera at the back; teacher found and stitched, writing-on-board detector 20/20 correct on its contact sheet);

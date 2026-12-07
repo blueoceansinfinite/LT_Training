@@ -33,4 +33,4 @@ Step "scripts/20_fusion.py --text_config $TextConfig"
 if ($ExtraText) { Step "scripts/20_fusion.py --text_config $TextConfig --extra_text $ExtraText" }
 Step "scripts/17_train_final.py$Draft"
 Step "scripts/21_evaluate.py"
-Write-Host "Done. Dashboard: streamlit run dashboard/app.py" -ForegroundColor Green
+Write-Host "Done. Dashboard: python dashboard/server.py  (http://127.0.0.1:8501)" -ForegroundColor Green

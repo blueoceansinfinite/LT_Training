@@ -9,5 +9,7 @@ lightgbm               # video models (SHAP via pred_contrib, no shap package ne
 rapidfuzz              # transcript <-> ASR matching
 faster-whisper         # alignment ASR / dashboard transcription. CUDA needs cuBLAS 12 + cuDNN 9:
                        #   pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*"   (or run 01b with --device cpu)
-streamlit>=1.50        # dashboard (width="stretch", on_select)
+fastapi>=0.110         # dashboard backend (dashboard/server.py); the web page is prebuilt in dashboard/web/dist
+uvicorn>=0.30
+streamlit>=1.50        # old dashboard (dashboard/app.py), kept until the new one is verified on the GPU box
 plotly
