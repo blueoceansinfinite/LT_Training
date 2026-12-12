@@ -303,3 +303,16 @@ The run finished without errors, but parts of the `results.md` table were mislea
   F1 / kappa: BEH 0.634 / 0.163; COG 0.489 / 0.157; CON 0.162 / 0.150.
 - Reading: combining few-shot and retrieval adds little over either alone (within noise); it does not reach LoRA
   on any LT, and fusion_hmm stays best for BEH (0.762) and COG (0.935). Fusion was NOT re-run with this config.
+
+## 2026-12-12 Qwen2.5-VL activity-type features (code; GPU run pending)
+- Why: pose features cannot see activity type (whole class / small group / individual / transition); Bueno et al.
+  (2025) report zero-shot Qwen2.5-VL F1 0.854 whole class and 0.627 small group, the labels nearest to BEH and CON.
+- New `lt/vlm.py`, `scripts/18_vlm_activity.py` (Qwen2.5-VL-7B, bf16, one clip every 10 s, 4 frames over 4 s,
+  long side 448; scored on the first answer token after '{"activity": "', softmax over the 4 options, no
+  generation), `scripts/19_vlm_features.py` (per line: mean probability per type within +-30 s, top-type share;
+  missing -> 0.25, vlm_has = 0), `20_fusion.py --vlm` (adds vlm_p_* + vlm_has to the stacker; outputs
+  fusion_vlm, fusion_vlm_roll, fusion_vlm_hmm; fusion_choice.json and existing fusion outputs untouched).
+- No human codes are inputs, so no leakage path; the stacker stays nested by fold.
+- Checked on CPU with the real processor and video 30: answer tokens distinct (66633/9004/54877/20454),
+  778 input tokens per clip, frame reading 0.28 s/clip. Model speed not yet measured (smoke test pending).
+- Tests: new tests/test_vlm.py (5). Full suite 210 passed, 1 skipped.
