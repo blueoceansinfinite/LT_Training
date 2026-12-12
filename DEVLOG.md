@@ -316,3 +316,19 @@ The run finished without errors, but parts of the `results.md` table were mislea
 - Checked on CPU with the real processor and video 30: answer tokens distinct (66633/9004/54877/20454),
   778 input tokens per clip, frame reading 0.28 s/clip. Model speed not yet measured (smoke test pending).
 - Tests: new tests/test_vlm.py (5). Full suite 210 passed, 1 skipped.
+
+## 2026-12-12 Qwen2.5-VL activity-type run + fusion_vlm evaluation
+
+Ran (user, `.\run_vlm.ps1 -Go`): 18_vlm_activity (Qwen2.5-VL-7B, 1 clip/10 s, 4 frames) on all 48 videos ->
+19_vlm_features -> 20_fusion --vlm -> 21_evaluate. Outputs: work/vlm/*.parquet, work/vlm_features.parquet,
+work/reports/fusion_vlm.md, work/results.csv. Other rows in results.csv unchanged.
+
+F1 (95% CI), fusion_hmm -> fusion_vlm_hmm: BEH 0.704 [0.658,0.744] -> 0.694 [0.649,0.734];
+COG 0.902 [0.874,0.925] -> 0.899 [0.871,0.923]; CON 0.074 [0.000,0.157] -> 0.089 [0.000,0.175].
+PR-AUC: BEH 0.762 -> 0.767, COG 0.935 -> 0.934, CON 0.044 -> 0.046. All differences inside the CIs.
+Stacker (fusion_vlm.md, mean over folds): BEH vlm_p_small_group +2.72 (sd 0.84), vlm_p_whole_class -1.78;
+COG vlm_p_whole_class +1.85, vlm_p_individual -2.95; CON vlm_p_small_group +1.57, vlm_p_individual -2.42.
+Logit p_text weight barely changed (BEH 0.626, COG 0.768, CON 0.282).
+
+Decision: no gain; fusion_hmm stays the main model and fusion_choice.json is untouched. VLM features are kept as
+an ablation (activity type is visible but mostly redundant with the text model).
