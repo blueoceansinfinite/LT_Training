@@ -350,3 +350,16 @@ Impact: the 48 coded lessons are unaffected (they use the sheet; all offsets in 
 align.md offsets are not trustworthy until `01b_align_check.py` is rerun (GPU; smoke + projection first, needs approval).
 Delete `work/align/asr/*.json` before the rerun, or the cached hallucinated ASR is reused. Lessons already
 transcribed in the dashboard cache (work/infer/<hash>/asr_segments.csv) also keep their old ASR until deleted.
+
+## 2026-12-13 Smoke test: 01b alignment rerun after the ASR fix (lessons 46, 27; --no_clips)
+Old ASR cache, suggested_offsets.csv, matches/ and align.md backed up to work/backup_2026-12-13_align_pre_asrfix/.
+Runtime: ~50 s per lesson on the RTX 4090 (large-v3, fp16), so ~40 min for all 48.
+Results (offset / inliers), lesson 46 truth is ~0-3 s from manual check:
+- large-v3 + fix: 46 -606.0 s (14/14), 27 -64.1 s (74/75). ASR still near-empty outside the first window.
+- large-v3-turbo: 46 -432.3 s (18/18), 27 -27.3 s (72/88). Many hallucinated sentences.
+- small: 46 -602.9 s (19/19), 27 -189.4 s (82/86). 14 segments for 15 min of audio.
+Lesson 46 matches (small): the 6 matches near the lesson start have diff -3.2..+2.8 s (correct); the other 13
+pair lines from 346-1705 s with ASR units at ~100-150 s.
+Two bugs, not fixed yet: (1) match_lines compares each line with ASR units from ALL windows, so with sparse ASR
+a line gets paired with speech from another window; (2) ASR on 300 s windows of this far-field audio returns
+little real speech with any model tried. Full rerun NOT started.
