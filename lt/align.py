@@ -10,6 +10,8 @@ import re
 import numpy as np
 import pandas as pd
 
+import config as C
+
 _W = re.compile(r"[a-z0-9']+")
 
 
@@ -111,13 +113,13 @@ def flags(r, max_offset=2.0, max_drift=1.0, min_matches=10):
     return "; ".join(f)
 
 
-def transcribe_windows(model, video, wins, tmp_dir, language="en"):
+def transcribe_windows(model, video, wins, tmp_dir):
     """faster-whisper on each (start, dur) window -> segments in video time (with word timestamps)."""
     from lt.video_io import extract_audio, read_wav
     segs = []
     for k, (s, d) in enumerate(wins):
         wav = extract_audio(video, tmp_dir / f"w{k}.wav", s, d)
-        it, _ = model.transcribe(read_wav(wav), language=language, word_timestamps=True, vad_filter=True, beam_size=5)
+        it, _ = model.transcribe(read_wav(wav), word_timestamps=True, **C.ASR_DECODE)
         for g in it:
             segs.append(dict(start=s + g.start, end=s + g.end, text=g.text,
                              words=[dict(start=s + w.start, end=s + w.end, word=w.word) for w in (g.words or [])]))

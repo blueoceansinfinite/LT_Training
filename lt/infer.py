@@ -158,7 +158,7 @@ def transcribe(video, d, log=print):
         extract_audio(video, wav)
         whisper_cuda_dlls()
         m = WhisperModel(C.ASR_MODEL, device=dev, compute_type="float16" if dev == "cuda" else "int8")
-        it, _ = m.transcribe(read_wav(wav), language="en", vad_filter=True)
+        it, _ = m.transcribe(read_wav(wav), **C.ASR_DECODE)
         segs = pd.DataFrame([(s.start, s.end, s.text.strip()) for s in it], columns=["start", "end", "text"])
         segs.to_csv(seg_csv, index=False)
     if dia_csv.exists():

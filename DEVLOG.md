@@ -332,3 +332,21 @@ Logit p_text weight barely changed (BEH 0.626, COG 0.768, CON 0.282).
 
 Decision: no gain; fusion_hmm stays the main model and fusion_choice.json is untouched. VLM features are kept as
 an ablation (activity type is visible but mostly redundant with the text model).
+
+## 2026-12-13 Bug fix: Whisper "Thank you." hallucination (alignment check + dashboard transcription)
+Symptom: `work/reports/align.md` gave lesson 46 0 matches, and many lessons had absurd offsets/drift
+(27: -235 s, 36: +134 s, 47: -141 s; drift of hundreds of s/10 min in 2, 6, 15, 19, 33, 34).
+`work/align/asr/46.json` holds only "Thank you." segments.
+Checks: lesson 46 audio is normal (mean -27.5 dB vs -29.7 dB for lesson 45); speech is English and matches the sheet
+(transcript 100 s "so you have to write all possible, all the subsets of A"; faster-whisper small heard it at ~99-101 s).
+Cause: faster-whisper large-v3 with the default condition_on_previous_text=True. On the ~38 s of noise before the
+lesson starts it invents "Thank you very much."; that text is fed back as the prompt and repeated for the whole
+window. Same 150 s of lesson 46, large-v3 int8 CPU: True -> "Thank you." at 0/38/102/132 s;
+False -> "all possible / all the subsets of A / so what is the first answer / null set / A itself ...".
+Fix: `config.ASR_DECODE` (language en, VAD, beam 5, condition_on_previous_text=False) used by `lt/align.py`
+(transcribe_windows) and `lt/infer.py` (dashboard transcription, which had the same default).
+Test: `tests/test_asr_decode.py` (3 tests); full suite 213 passed, 1 skipped.
+Impact: the 48 coded lessons are unaffected (they use the sheet; all offsets in episode_map.csv are 0).
+align.md offsets are not trustworthy until `01b_align_check.py` is rerun (GPU; smoke + projection first, needs approval).
+Delete `work/align/asr/*.json` before the rerun, or the cached hallucinated ASR is reused. Lessons already
+transcribed in the dashboard cache (work/infer/<hash>/asr_segments.csv) also keep their old ASR until deleted.
