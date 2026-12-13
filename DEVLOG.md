@@ -363,3 +363,18 @@ pair lines from 346-1705 s with ASR units at ~100-150 s.
 Two bugs, not fixed yet: (1) match_lines compares each line with ASR units from ALL windows, so with sparse ASR
 a line gets paired with speech from another window; (2) ASR on 300 s windows of this far-field audio returns
 little real speech with any model tried. Full rerun NOT started.
+
+## 2026-12-13 Bug fix: alignment matched lines across windows; ASR windows too long (smoke test green)
+Fixes: (1) `lt/align.match_windowed`: each line is compared only with ASR units from its own window (+- 60 s,
+config.ALIGN_MATCH_MARGIN, GUESS - tune), best match kept when a line is near two windows.
+(2) ASR on 10 evenly spread 45 s clips (config.ALIGN_WINDOW_SEC/ALIGN_N_WINDOWS, GUESS - tune) instead of three
+300 s windows; `windows()` generalised to n evenly spaced windows (old start/middle/end = n=3 case).
+(3) ASR cache now stores {meta, segments}; a cache made with another model/window/decode setting is redone.
+(4) Bug found in the smoke test: a window with ASR but no matches gave an empty object-dtype frame, concat made
+`diff` object, scipy theilslopes raised "x must have real dtype" -> empty parts skipped, columns cast to float.
+Tests: test_windows_spread_evenly, test_match_windowed_never_crosses_windows,
+test_match_windowed_window_without_matches_keeps_numeric_dtype; full suite 216 passed, 1 skipped.
+Smoke (large-v3, fp16, --no_clips): lesson 46 offset -0.35 s, drift -0.20 s/10min, 11/12 inliers, no flags
+(manual check ~0-3 s; was -606 s / 0 matches). Lesson 27 offset -0.78 s, drift +1.09 s/10min, 35/46 inliers
+(was -234.8 s). Runtime: 2 lessons 84 s incl. model load; clips ~9 s per lesson.
+Projection for all 48 (ASR + offsets + clips): ~30-40 min. Full run awaits user approval.

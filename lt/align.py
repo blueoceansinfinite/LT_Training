@@ -20,11 +20,11 @@ def norm(s):
 
 
 def windows(duration, win=300.0, n=3):
-    """Start / middle / end windows [(start, dur)], clipped to the video; one window when the video is short."""
+    """n windows [(start, dur)] spread evenly from the start to the end of the video (first starts at 0, last ends at
+    the end); one window covering everything when the video is short."""
     if duration <= win * n:
         return [(0.0, float(duration))]
-    starts = [0.0, duration / 2 - win / 2, duration - win]
-    return [(float(s), float(win)) for s in starts[:n]]
+    return [(float(s), float(win)) for s in np.linspace(0.0, duration - win, n)]
 
 
 def asr_units(segments, pause=0.6):
@@ -88,11 +88,11 @@ def fit_offset(m, mad_k=3.0, min_band=3.0):
     a median +- max(mad_k * MAD, min_band) band. drift = Theil-Sen slope of diff vs line time, in s per 10 min."""
     if len(m) == 0:
         return dict(offset_sec=np.nan, drift_sec_per_10min=np.nan, n_matches=0, n_inliers=0, mad=np.nan)
-    d = m["diff"].to_numpy()
+    d = m["diff"].to_numpy(dtype=float)
     med = np.median(d)
     mad = np.median(np.abs(d - med)) * 1.4826
     ok = np.abs(d - med) <= max(mad_k * mad, min_band)
-    di, ti = d[ok], m.line_t.to_numpy()[ok]
+    di, ti = d[ok], m.line_t.to_numpy(dtype=float)[ok]
     off = float(np.median(di))
     drift = np.nan
     if len(di) >= 5 and np.ptp(ti) > 60:
@@ -111,6 +111,27 @@ def flags(r, max_offset=2.0, max_drift=1.0, min_matches=10):
     if r["drift_sec_per_10min"] == r["drift_sec_per_10min"] and abs(r["drift_sec_per_10min"]) > max_drift:
         f.append(f"drift {r['drift_sec_per_10min']:.2f}s/10min > {max_drift}")
     return "; ".join(f)
+
+
+def match_windowed(lines, segments, wins, margin=60.0, min_ratio=80, min_words=4):
+    """match_lines window by window: a line is compared only with ASR units from the window it falls in
+    (line start within [s - margin, s + d + margin]). Without this, sparse ASR in one window lets lines from another
+    part of the lesson match the same few phrases and the offset becomes hundreds of seconds (lesson 46).
+    A line near two windows keeps its best-scoring match."""
+    units = asr_units(segments)
+    parts = []
+    for s, d in wins:
+        U = [u for u in units if s - 1e-6 <= u["start"] <= s + d + 1e-6]
+        L = lines[(lines.start >= s - margin) & (lines.start <= s + d + margin)]
+        if U and len(L):
+            p = match_lines(L, U, min_ratio, min_words)
+            if len(p):                                   # empty parts are object dtype and would poison concat
+                parts.append(p)
+    if not parts:
+        return pd.DataFrame(columns=["line_id", "line_t", "asr_t", "score", "diff"])
+    m = pd.concat(parts, ignore_index=True).astype(dict(line_t=float, asr_t=float, score=float, diff=float))
+    m = m.sort_values("score", ascending=False).drop_duplicates("line_id").sort_values("line_t")
+    return m.reset_index(drop=True)
 
 
 def transcribe_windows(model, video, wins, tmp_dir):
