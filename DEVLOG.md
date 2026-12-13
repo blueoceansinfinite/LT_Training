@@ -303,3 +303,78 @@ The run finished without errors, but parts of the `results.md` table were mislea
   F1 / kappa: BEH 0.634 / 0.163; COG 0.489 / 0.157; CON 0.162 / 0.150.
 - Reading: combining few-shot and retrieval adds little over either alone (within noise); it does not reach LoRA
   on any LT, and fusion_hmm stays best for BEH (0.762) and COG (0.935). Fusion was NOT re-run with this config.
+
+## 2026-12-12 Qwen2.5-VL activity-type features (code; GPU run pending)
+- Why: pose features cannot see activity type (whole class / small group / individual / transition); Bueno et al.
+  (2025) report zero-shot Qwen2.5-VL F1 0.854 whole class and 0.627 small group, the labels nearest to BEH and CON.
+- New `lt/vlm.py`, `scripts/18_vlm_activity.py` (Qwen2.5-VL-7B, bf16, one clip every 10 s, 4 frames over 4 s,
+  long side 448; scored on the first answer token after '{"activity": "', softmax over the 4 options, no
+  generation), `scripts/19_vlm_features.py` (per line: mean probability per type within +-30 s, top-type share;
+  missing -> 0.25, vlm_has = 0), `20_fusion.py --vlm` (adds vlm_p_* + vlm_has to the stacker; outputs
+  fusion_vlm, fusion_vlm_roll, fusion_vlm_hmm; fusion_choice.json and existing fusion outputs untouched).
+- No human codes are inputs, so no leakage path; the stacker stays nested by fold.
+- Checked on CPU with the real processor and video 30: answer tokens distinct (66633/9004/54877/20454),
+  778 input tokens per clip, frame reading 0.28 s/clip. Model speed not yet measured (smoke test pending).
+- Tests: new tests/test_vlm.py (5). Full suite 210 passed, 1 skipped.
+
+## 2026-12-12 Qwen2.5-VL activity-type run + fusion_vlm evaluation
+
+Ran (user, `.\run_vlm.ps1 -Go`): 18_vlm_activity (Qwen2.5-VL-7B, 1 clip/10 s, 4 frames) on all 48 videos ->
+19_vlm_features -> 20_fusion --vlm -> 21_evaluate. Outputs: work/vlm/*.parquet, work/vlm_features.parquet,
+work/reports/fusion_vlm.md, work/results.csv. Other rows in results.csv unchanged.
+
+F1 (95% CI), fusion_hmm -> fusion_vlm_hmm: BEH 0.704 [0.658,0.744] -> 0.694 [0.649,0.734];
+COG 0.902 [0.874,0.925] -> 0.899 [0.871,0.923]; CON 0.074 [0.000,0.157] -> 0.089 [0.000,0.175].
+PR-AUC: BEH 0.762 -> 0.767, COG 0.935 -> 0.934, CON 0.044 -> 0.046. All differences inside the CIs.
+Stacker (fusion_vlm.md, mean over folds): BEH vlm_p_small_group +2.72 (sd 0.84), vlm_p_whole_class -1.78;
+COG vlm_p_whole_class +1.85, vlm_p_individual -2.95; CON vlm_p_small_group +1.57, vlm_p_individual -2.42.
+Logit p_text weight barely changed (BEH 0.626, COG 0.768, CON 0.282).
+
+Decision: no gain; fusion_hmm stays the main model and fusion_choice.json is untouched. VLM features are kept as
+an ablation (activity type is visible but mostly redundant with the text model).
+
+## 2026-12-13 Bug fix: Whisper "Thank you." hallucination (alignment check + dashboard transcription)
+Symptom: `work/reports/align.md` gave lesson 46 0 matches, and many lessons had absurd offsets/drift
+(27: -235 s, 36: +134 s, 47: -141 s; drift of hundreds of s/10 min in 2, 6, 15, 19, 33, 34).
+`work/align/asr/46.json` holds only "Thank you." segments.
+Checks: lesson 46 audio is normal (mean -27.5 dB vs -29.7 dB for lesson 45); speech is English and matches the sheet
+(transcript 100 s "so you have to write all possible, all the subsets of A"; faster-whisper small heard it at ~99-101 s).
+Cause: faster-whisper large-v3 with the default condition_on_previous_text=True. On the ~38 s of noise before the
+lesson starts it invents "Thank you very much."; that text is fed back as the prompt and repeated for the whole
+window. Same 150 s of lesson 46, large-v3 int8 CPU: True -> "Thank you." at 0/38/102/132 s;
+False -> "all possible / all the subsets of A / so what is the first answer / null set / A itself ...".
+Fix: `config.ASR_DECODE` (language en, VAD, beam 5, condition_on_previous_text=False) used by `lt/align.py`
+(transcribe_windows) and `lt/infer.py` (dashboard transcription, which had the same default).
+Test: `tests/test_asr_decode.py` (3 tests); full suite 213 passed, 1 skipped.
+Impact: the 48 coded lessons are unaffected (they use the sheet; all offsets in episode_map.csv are 0).
+align.md offsets are not trustworthy until `01b_align_check.py` is rerun (GPU; smoke + projection first, needs approval).
+Delete `work/align/asr/*.json` before the rerun, or the cached hallucinated ASR is reused. Lessons already
+transcribed in the dashboard cache (work/infer/<hash>/asr_segments.csv) also keep their old ASR until deleted.
+
+## 2026-12-13 Smoke test: 01b alignment rerun after the ASR fix (lessons 46, 27; --no_clips)
+Old ASR cache, suggested_offsets.csv, matches/ and align.md backed up to work/backup_2026-12-13_align_pre_asrfix/.
+Runtime: ~50 s per lesson on the RTX 4090 (large-v3, fp16), so ~40 min for all 48.
+Results (offset / inliers), lesson 46 truth is ~0-3 s from manual check:
+- large-v3 + fix: 46 -606.0 s (14/14), 27 -64.1 s (74/75). ASR still near-empty outside the first window.
+- large-v3-turbo: 46 -432.3 s (18/18), 27 -27.3 s (72/88). Many hallucinated sentences.
+- small: 46 -602.9 s (19/19), 27 -189.4 s (82/86). 14 segments for 15 min of audio.
+Lesson 46 matches (small): the 6 matches near the lesson start have diff -3.2..+2.8 s (correct); the other 13
+pair lines from 346-1705 s with ASR units at ~100-150 s.
+Two bugs, not fixed yet: (1) match_lines compares each line with ASR units from ALL windows, so with sparse ASR
+a line gets paired with speech from another window; (2) ASR on 300 s windows of this far-field audio returns
+little real speech with any model tried. Full rerun NOT started.
+
+## 2026-12-13 Bug fix: alignment matched lines across windows; ASR windows too long (smoke test green)
+Fixes: (1) `lt/align.match_windowed`: each line is compared only with ASR units from its own window (+- 60 s,
+config.ALIGN_MATCH_MARGIN, GUESS - tune), best match kept when a line is near two windows.
+(2) ASR on 10 evenly spread 45 s clips (config.ALIGN_WINDOW_SEC/ALIGN_N_WINDOWS, GUESS - tune) instead of three
+300 s windows; `windows()` generalised to n evenly spaced windows (old start/middle/end = n=3 case).
+(3) ASR cache now stores {meta, segments}; a cache made with another model/window/decode setting is redone.
+(4) Bug found in the smoke test: a window with ASR but no matches gave an empty object-dtype frame, concat made
+`diff` object, scipy theilslopes raised "x must have real dtype" -> empty parts skipped, columns cast to float.
+Tests: test_windows_spread_evenly, test_match_windowed_never_crosses_windows,
+test_match_windowed_window_without_matches_keeps_numeric_dtype; full suite 216 passed, 1 skipped.
+Smoke (large-v3, fp16, --no_clips): lesson 46 offset -0.35 s, drift -0.20 s/10min, 11/12 inliers, no flags
+(manual check ~0-3 s; was -606 s / 0 matches). Lesson 27 offset -0.78 s, drift +1.09 s/10min, 35/46 inliers
+(was -234.8 s). Runtime: 2 lessons 84 s incl. model load; clips ~9 s per lesson.
+Projection for all 48 (ASR + offsets + clips): ~30-40 min. Full run awaits user approval.

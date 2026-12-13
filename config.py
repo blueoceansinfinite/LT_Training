@@ -120,8 +120,15 @@ GROUP_CHANGE_SEC = 60            # GUESS - tune: group_rise compares group share
 # ---------- A/V alignment (M1) ----------
 ALIGN_DIR = WORK / "align"
 ASR_MODEL = "large-v3"           # faster-whisper
+# Decoding options shared by every faster-whisper call (alignment check + dashboard transcription).
+# condition_on_previous_text=False: with the default (True) a hallucinated "Thank you." on the silent lesson start is
+# fed back as the prompt and repeated for the whole window (lesson 46: 0 real words, 0 alignment matches).
+ASR_DECODE = dict(language="en", vad_filter=True, beam_size=5, condition_on_previous_text=False)
 DIARIZATION_MODEL = "pyannote/speaker-diarization-community-1"   # dashboard, no sheet; gated: needs HF_TOKEN
-ALIGN_WINDOW_SEC = 300           # three windows per video (start / middle / end)
+ALIGN_WINDOW_SEC = 45            # GUESS - tune: short ASR clips; 300 s windows of this far-field audio came back
+ALIGN_N_WINDOWS = 10             #   near-empty with large-v3/turbo/small (DEVLOG 2026-12-13); clips spread evenly
+ALIGN_MATCH_MARGIN = 60          # GUESS - tune: a line is compared only with ASR from its own window, +- this many s
+                                 #   (so offsets larger than this cannot be found)
 ALIGN_MIN_RATIO = 80             # rapidfuzz token_set_ratio threshold (brief)
 ALIGN_MIN_WORDS = 4              # GUESS - tune: shorter lines match anything
 ALIGN_FLAG_OFFSET = 2.0          # flag |offset| > 2 s

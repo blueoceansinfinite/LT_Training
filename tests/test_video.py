@@ -417,3 +417,41 @@ def test_read_wav_gives_float_array(tmp_path):
     y = read_wav(tmp_path / "a.wav")
     assert y.dtype == np.float32 and len(y) == 16000 and np.abs(y).max() <= 1.0
     assert np.allclose(y * 32768.0, x)
+
+
+def test_windows_spread_evenly():
+    w = A.windows(1800, 45, 10)
+    assert len(w) == 10 and w[0] == (0.0, 45.0) and abs(w[-1][0] + 45 - 1800) < 1e-9
+    gaps = {round(b[0] - a[0], 6) for a, b in zip(w, w[1:])}
+    assert len(gaps) == 1
+
+
+def test_match_windowed_never_crosses_windows():
+    """Lesson-46 bug: the same phrase said in window 1 must not match a line from window 2."""
+    seg = lambda t, txt: dict(start=t, end=t + 3, text=txt,
+                              words=[dict(start=t + 0.3 * k, end=t + 0.3 * k + 0.2, word=w)
+                                     for k, w in enumerate(txt.split())])
+    segs = [seg(101.0, "write all the subsets of a set"), seg(1001.0, "now find the union of two sets")]
+    L = pd.DataFrame(dict(line_id=[1, 2, 3], start=[100.0, 700.0, 1000.0],
+                          text=["write all the subsets of a set", "write all the subsets of a set",
+                                "now find the union of two sets"]))
+    wins = [(90.0, 45.0), (990.0, 45.0)]
+    m = A.match_windowed(L, segs, wins, margin=60)
+    assert sorted(m.line_id) == [1, 3]                 # line 2 (700 s) is in no window: never matched to 101 s
+    assert (m["diff"].abs() < 2).all()
+    old = A.match_lines(L, A.asr_units(segs), 80, 4)   # the unwindowed matcher does pair it (the bug)
+    assert 2 in set(old.line_id)
+
+
+def test_match_windowed_window_without_matches_keeps_numeric_dtype():
+    seg = lambda t, txt: dict(start=t, end=t + 3, text=txt,
+                              words=[dict(start=t + 0.3 * k, end=t + 0.3 * k + 0.2, word=w)
+                                     for k, w in enumerate(txt.split())])
+    segs = [seg(100.0 + 20 * k, f"line number {k} about the subsets of sets") for k in range(6)]
+    segs.append(seg(1000.0, "thank you very much"))   # window 2 has ASR but nothing matches
+    L = pd.DataFrame(dict(line_id=range(7), start=[100.0 + 20 * k for k in range(6)] + [1000.0],
+                          text=[f"line number {k} about the subsets of sets" for k in range(6)] + ["completely different words here"]))
+    m = A.match_windowed(L, segs, [(90.0, 150.0), (990.0, 45.0)], margin=60)
+    assert m["diff"].dtype == float
+    r = A.fit_offset(m)
+    assert abs(r["offset_sec"]) < 1 and r["drift_sec_per_10min"] == r["drift_sec_per_10min"]

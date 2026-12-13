@@ -4,6 +4,7 @@
   python scripts/20_fusion.py --text_config lora_rules --video_config video_lgbm
   python scripts/20_fusion.py --no_video                        # text + metadata only
   python scripts/20_fusion.py --text_config lora_rules --extra_text fewshot_rag_rules   # two text sources
+  python scripts/20_fusion.py --vlm      # + Qwen2.5-VL activity-type features (18/19) -> fusion_vlm*
 
 -> work/preds/<LT>__fusion.csv, __fusion_roll.csv, __fusion_hmm.csv; work/reports/fusion.md; work/fusion_choice.json
 Auto-pick = highest out-of-fold PR-AUC among configs that cover EVERY fold (the stacker for fold k needs the other
@@ -32,6 +33,8 @@ ap.add_argument("--no_video", action="store_true")
 ap.add_argument("--extra_text", nargs="*", default=[],
                 help="more text configs as extra stacker inputs (each must cover every fold), e.g. fewshot_rag_rules; "
                      "outputs are then named fusion_multi*, so the single-text fusion stays comparable")
+ap.add_argument("--vlm", action="store_true",
+                help="add the per-line activity-type features of 19_vlm_features.py; outputs are named *_vlm")
 ap.add_argument("--preds_dir", default=str(C.PREDS))
 a = ap.parse_args()
 pdir = Path(a.preds_dir)
@@ -40,6 +43,12 @@ NOT_TEXT = ("video_", "fusion")
 df = load_dataset()
 all_folds = set(df.fold[df.fold >= 0])
 F = pd.read_parquet(C.VIDEO_FEATURES) if C.VIDEO_FEATURES.exists() and not a.no_video else None
+VLM = None
+if a.vlm:
+    if not (C.WORK / "vlm_features.parquet").exists():
+        raise SystemExit("work/vlm_features.parquet missing: run scripts/18_vlm_activity.py and 19_vlm_features.py")
+    VLM = pd.read_parquet(C.WORK / "vlm_features.parquet")
+    VLM = VLM[["line_id", "vlm_has"] + [c for c in VLM.columns if c.startswith("vlm_p_")]]
 sections = sorted(df.global_encoding.fillna("").astype(str).str.strip().str.lower().unique())
 
 
@@ -97,8 +106,11 @@ for lab in a.label:
     if F is not None:
         cue_cols = [c for c in F.columns if c.startswith(f"act_cue_{pref}") and c.endswith("_hit")]
         D = D.merge(F[["line_id"] + cue_cols], on="line_id", how="left")
+    if VLM is not None:
+        D = D.merge(VLM, on="line_id", how="left")
+        cue_cols = cue_cols + [c for c in VLM.columns if c != "line_id"]
     out, coefs = stack_cv(D, sections, cue_cols, C.ROLL_LINES, extra)
-    tag = "fusion_multi" if extra else "fusion"
+    tag = ("fusion_multi" if extra else "fusion") + ("_vlm" if a.vlm else "")
     for cfg, col in ((tag, "p_fusion"), (f"{tag}_roll", "p_fusion_roll"), (f"{tag}_hmm", "p_fusion_hmm")):
         o = out.dropna(subset=[col])
         save_preds(pdir, lab, cfg, pd.DataFrame(dict(line_id=o.line_id, fold=o.fold, y=o.y.astype(int), p=o[col])),
@@ -111,11 +123,12 @@ for lab in a.label:
         m["sd over folds"] = coefs.drop(columns="fold").std()
         rep += [md_table(m.reset_index().rename(columns={"index": "input"})), ""]
     print(f"{lab}: text={tname}{' + ' + str(extra) if extra else ''} video={vname} -> {tag}, {tag}_roll, {tag}_hmm")
-    if not extra:                   # fusion_choice.json describes the single-text fusion (used by 17 / dashboard)
+    if not extra and not a.vlm:     # fusion_choice.json describes the single-text fusion (used by 17 / dashboard)
         choice[lab] = dict(text_config=tname, text_pr_auc=pr_t, video_config=vname, video_pr_auc=pr_v,
                            cue_cols=cue_cols)
 if choice:
     old = json.loads((C.WORK / "fusion_choice.json").read_text()) if (C.WORK / "fusion_choice.json").exists() else {}
     (C.WORK / "fusion_choice.json").write_text(json.dumps({**old, **choice}, indent=1, default=float))
-(C.REPORTS / ("fusion_multi.md" if a.extra_text else "fusion.md")).write_text("\n".join(rep), encoding="utf-8")
-print(f"report: {C.REPORTS / ('fusion_multi.md' if a.extra_text else 'fusion.md')}  (run scripts/21_evaluate.py for the comparison table)")
+REPORT = C.REPORTS / ((("fusion_multi" if a.extra_text else "fusion") + ("_vlm" if a.vlm else "")) + ".md")
+REPORT.write_text("\n".join(rep), encoding="utf-8")
+print(f"report: {REPORT}  (run scripts/21_evaluate.py for the comparison table)")

@@ -37,7 +37,8 @@ ap.add_argument("--asr_model", default=C.ASR_MODEL)
 ap.add_argument("--device", default="cuda")
 ap.add_argument("--compute_type", default="float16", help="float16 on GPU, int8 on CPU")
 ap.add_argument("--asr_json", default="", help="dir with precomputed <video>.json ASR segments (tests)")
-ap.add_argument("--margin", type=float, default=300.0, help="transcript lines within this many s of a window")
+ap.add_argument("--margin", type=float, default=C.ALIGN_MATCH_MARGIN,
+                help="a line is matched only with ASR from its own window, +- this many s")
 ap.add_argument("--clip_fps", type=int, default=10)
 a = ap.parse_args()
 
@@ -59,8 +60,11 @@ def asr_for(video, vid, dur):
     cache = C.ALIGN_DIR / "asr" / f"{vid}.json"
     if a.asr_json:
         return json.loads((Path(a.asr_json) / f"{vid}.json").read_text())
+    meta = dict(model=a.asr_model, win=C.ALIGN_WINDOW_SEC, n=C.ALIGN_N_WINDOWS, decode=C.ASR_DECODE)
     if cache.exists():
-        return json.loads(cache.read_text())
+        c = json.loads(cache.read_text())
+        if isinstance(c, dict) and c.get("meta") == meta:        # old list-format caches / other settings: redo
+            return c["segments"]
     if model is None:
         from faster_whisper import WhisperModel
         print(f"loading faster-whisper {a.asr_model} on {a.device} ({a.compute_type})", flush=True)
@@ -68,8 +72,8 @@ def asr_for(video, vid, dur):
         whisper_cuda_dlls()
         model = WhisperModel(a.asr_model, device=a.device, compute_type=a.compute_type)
     with tempfile.TemporaryDirectory() as td:
-        segs = A.transcribe_windows(model, video, A.windows(dur, C.ALIGN_WINDOW_SEC), Path(td))
-    cache.write_text(json.dumps(segs))
+        segs = A.transcribe_windows(model, video, A.windows(dur, C.ALIGN_WINDOW_SEC, C.ALIGN_N_WINDOWS), Path(td))
+    cache.write_text(json.dumps(dict(meta=meta, segments=segs)))
     return segs
 
 
@@ -101,12 +105,12 @@ for i, e in enumerate(emap.itertuples()):
     if a.clips_only and len(old) and (old.episode_id == e.episode_id).any():
         r = old[old.episode_id == e.episode_id].iloc[0].to_dict()
     else:
-        wins = A.windows(dur, C.ALIGN_WINDOW_SEC)
+        wins = A.windows(dur, C.ALIGN_WINDOW_SEC, C.ALIGN_N_WINDOWS)
         segs = asr_for(video, vid, dur)
         near = pd.Series(False, index=L.index)
         for s, d in wins:
             near |= (L.start >= s - a.margin) & (L.start <= s + d + a.margin)
-        m = A.match_lines(L[near], A.asr_units(segs), C.ALIGN_MIN_RATIO, C.ALIGN_MIN_WORDS)
+        m = A.match_windowed(L, segs, wins, a.margin, C.ALIGN_MIN_RATIO, C.ALIGN_MIN_WORDS)
         m.to_csv(C.ALIGN_DIR / "matches" / f"{vid}.csv", index=False)
         r = dict(episode_id=e.episode_id, video_id=vid, video_sec=round(dur, 1), n_lines_checked=int(near.sum()),
                  asr_segments=len(segs), **A.fit_offset(m))
@@ -150,7 +154,8 @@ cols = [c for c in ["episode_id", "video_id", "offset_sec", "drift_sec_per_10min
 n_flag = int((R.get("flags", pd.Series(dtype=str)).fillna("") != "").sum())
 rep = ["# A/V alignment check", "",
        f"Convention: video_time = transcript_time + offset_sec. ASR: faster-whisper {a.asr_model} on "
-       f"{C.ALIGN_WINDOW_SEC}s windows (start/middle/end). Match: rapidfuzz token_set_ratio >= {C.ALIGN_MIN_RATIO}, "
+       f"{C.ALIGN_N_WINDOWS} windows of {C.ALIGN_WINDOW_SEC}s spread over the video; each line matched only with ASR from "
+       f"its own window (+-{a.margin:g}s). Match: rapidfuzz token_set_ratio >= {C.ALIGN_MIN_RATIO}, "
        f"lines with >= {C.ALIGN_MIN_WORDS} words. Offset = median of inlier differences; drift = Theil-Sen slope.",
        f"Flags: |offset| > {C.ALIGN_FLAG_OFFSET}s, drift > {C.ALIGN_FLAG_DRIFT}s/10min, < {C.ALIGN_MIN_MATCHES} matches. "
        f"**{n_flag} of {len(R)} episodes flagged.**", "",
