@@ -1,0 +1,2 @@
+/api/*  https://YOUR-TUNNEL-HOST/api/:splat  200
+/*      /index.html  200

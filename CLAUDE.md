@@ -55,6 +55,7 @@ python scripts/00_ingest.py    # -> work/lines.parquet + work/reports/ingest.md
 python scripts/status.py --watch 60   # progress of every stage; all GPU jobs resume when rerun
 .\run_video.ps1 [-Go]          # video -> fusion -> final models -> evaluation (HANDOFF.md section 9)
 python dashboard/server.py     # dashboard on http://127.0.0.1:8501 (--demo: synthetic lesson, no data needed)
+python dashboard/server.py --view-only   # public site for reviewers: browse only; uploads/runs/saves/retrain refused (403)
 ```
 
 ## Machines

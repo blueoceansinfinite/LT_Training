@@ -249,3 +249,35 @@ def test_open_saved_result_and_review_codes(client):
     # a coded episode opens its cross-validated view in one call
     rid = c.post("/api/open", json=dict(video=str(vdir / "ep.mp4"))).json()["result"]
     assert c.get(f"/api/results/{rid}").json()["cv_episode"] == 7
+
+
+def test_view_only_refuses_every_change(client, monkeypatch):
+    """--view-only (the public site): lessons open and read as before; uploads, runs, overlay renders, saves, deletes
+    and retraining are refused by the server, and the result says that nothing can be added or rendered."""
+    import server
+    c, vdir = client
+    evs = _run(c, video=str(vdir / "new.mp4"), offset=1.5, device="cpu")       # processed before going public
+    rid = evs[-1]["result"]
+    monkeypatch.setattr(server.S, "view_only", True)
+    assert c.get("/api/config").json()["view_only"] is True
+    assert len(c.get("/api/videos").json()) == 2
+    p = c.get(f"/api/results/{rid}").json()
+    assert not p["can_teach"] and not p["can_overlay"]                       # no overlay.mp4 rendered yet
+    opened = c.post("/api/open", json=dict(video=str(vdir / "ep.mp4"), use_cv=True))
+    assert opened.status_code == 200
+    spans = c.get(f"/api/results/{rid}/teach/predicted-spans").json()
+    assert c.post(f"/api/results/{rid}/teach/preview",
+                  json=dict(columns=["Start", "End", "Theory"], rows=spans)).status_code == 200
+    refused = [c.post("/api/run", json=dict(video=str(vdir / "new.mp4"))),
+               c.post("/api/upload/video", files=dict(file=("x.mp4", b"0", "video/mp4"))),
+               c.post("/api/upload/sheet", files=dict(file=("x.xlsx", b"0", "application/octet-stream"))),
+               c.post("/api/teach/parse", files=dict(file=("x.csv", b"a\n1", "text/csv"))),
+               c.post(f"/api/results/{rid}/overlay"),
+               c.post(f"/api/results/{rid}/teach/add", json=dict(columns=["Start", "End", "Theory"], rows=spans)),
+               c.delete("/api/lessons/abc"),
+               c.post("/api/retrain"),
+               c.post("/api/open/../run", json=dict(video=str(vdir / "new.mp4")))]
+    assert [r.status_code for r in refused] == [403] * len(refused)
+    assert "view-only" in refused[0].json()["detail"]
+    assert c.get("/api/lessons").json() == []                               # nothing was saved
+    assert not (server.C.INFER_DIR / "uploads" / "x.mp4").exists()

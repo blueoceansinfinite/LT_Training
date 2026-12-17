@@ -9,6 +9,7 @@ import { ReviewPage } from "./components/Review";
 import { ErrorBox } from "./components/ui";
 import { useStore } from "./store";
 import type { AppConfig } from "./types";
+import { ViewOnly } from "./viewOnly";
 
 function Skeleton() {
   return (
@@ -32,6 +33,7 @@ export function App() {
 
   const lessonPage = page === "workspace" || page === "review";
   return (
+    <ViewOnly.Provider value={!!cfg?.view_only}>
     <div className="frame">
       <Rail cfg={cfg} />
       <main className="canvas">
@@ -45,5 +47,6 @@ export function App() {
       </main>
       {res && <Drawer res={res} />}
     </div>
+    </ViewOnly.Provider>
   );
 }

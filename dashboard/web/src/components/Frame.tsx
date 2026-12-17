@@ -32,7 +32,7 @@ export function Rail({ cfg }: { cfg: AppConfig | null }) {
           {label}
         </button>
       ))}
-      <div className={`foot${cfg?.demo ? " demo" : ""}`}>{cfg?.demo ? "Synthetic demo data" : "Local"}</div>
+      <div className={`foot${cfg?.demo ? " demo" : ""}`}>{cfg?.demo ? "Synthetic demo data" : cfg?.view_only ? "View only" : "Local"}</div>
     </nav>
   );
 }

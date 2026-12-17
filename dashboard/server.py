@@ -2,6 +2,7 @@
 
     python dashboard/server.py                 # http://127.0.0.1:8501
     python dashboard/server.py --demo          # synthetic lesson only (for UI work on a machine without data)
+    python dashboard/server.py --view-only     # public site: open and browse lessons; nothing is uploaded, run or saved
 
 The backend calls exactly what the Streamlit app called (infer.run, infer.cv_results, infer.episode_for_video,
 infer.cache_dir, infer.video_hash, infer.load_bundle, infer.export_xlsx, lt.extra.*, scripts/17_train_final.py).
@@ -12,6 +13,7 @@ import argparse
 import asyncio
 import io
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -25,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import pandas as pd  # noqa: E402
-from fastapi import FastAPI, File, HTTPException, Query, UploadFile  # noqa: E402
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
@@ -70,6 +72,7 @@ class State:
         self.gpu_lock = threading.Lock()      # one Run / Retrain at a time: the GPU is shared
         self.mining_dir = C.WORK / "mining"
         self.demo = False
+        self.view_only = False      # --view-only: refuse every upload, run, overlay render, save and retrain
 
     def video_roots(self):
         return [C.VIDEO_DIR, C.INFER_DIR / "uploads"]
@@ -140,6 +143,9 @@ def _payload(rid):
     p = V.result_payload(r["res"], video, r["offset"], cv_episode=cv, can_overlay=can_overlay)
     p["id"] = rid
     p["overlay_ready"] = cv is None and (infer.cache_dir(video) / "overlay.mp4").exists()
+    if S.view_only:                 # nothing new is rendered or saved: only what already exists can be shown
+        p["can_overlay"] = p["overlay_ready"]
+        p["can_teach"] = False
     return p
 
 
@@ -161,10 +167,26 @@ def _save_upload(up, sub="uploads"):
 
 app = FastAPI(title="LT detection dashboard")
 
+# In view-only mode every request that is not a GET is refused, except these, which only read what is already on disk.
+# Deny by default, so an endpoint added later is refused too until it is listed here.
+VIEW_ONLY_ALLOWED = [("POST", re.compile(r"/api/open")),
+                     ("POST", re.compile(r"/api/results/[^/]+/teach/preview"))]
+VIEW_ONLY_MSG = ("This is a view-only copy of the dashboard: you can open and browse the lessons, but uploading, "
+                 "running, saving and retraining are switched off.")
+
+
+@app.middleware("http")
+async def view_only_guard(request: Request, call_next):
+    if S.view_only and request.method not in ("GET", "HEAD", "OPTIONS"):
+        path = request.url.path
+        if not any(request.method == m and rx.fullmatch(path) for m, rx in VIEW_ONLY_ALLOWED):
+            return JSONResponse({"detail": VIEW_ONLY_MSG}, status_code=403)
+    return await call_next(request)
+
 
 @app.get("/api/config")
 def get_config():
-    return dict(demo=S.demo, video_dir=str(C.VIDEO_DIR), video_dir_exists=C.VIDEO_DIR.exists(),
+    return dict(demo=S.demo, view_only=S.view_only, video_dir=str(C.VIDEO_DIR), video_dir_exists=C.VIDEO_DIR.exists(),
                 labels=C.LABELS, short=C.SHORT, devices=["cuda:0", "cpu"],
                 default_teacher=getattr(C, "DEFAULT_TEACHER_SPEAKER", "Speaker1"))
 
@@ -520,13 +542,17 @@ def main(argv=None):
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8501)
     ap.add_argument("--demo", action="store_true", help="synthetic lesson only; never reads or writes work/ data")
+    ap.add_argument("--view-only", action="store_true",
+                    help="public site: open and browse lessons only; uploads, runs, saves and retraining are refused")
     a = ap.parse_args(argv)
+    S.view_only = a.view_only
     if a.demo:
         import demo
         demo.install(S)
     mount_web()
     import uvicorn
-    print(f"LT dashboard: http://{a.host}:{a.port}" + ("   (SYNTHETIC DEMO)" if a.demo else ""))
+    print(f"LT dashboard: http://{a.host}:{a.port}" + ("   (SYNTHETIC DEMO)" if a.demo else "")
+          + ("   (VIEW ONLY)" if a.view_only else ""))
     uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
 
 

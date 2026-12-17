@@ -5,6 +5,7 @@ import { useStore, type Decision } from "../store";
 import { LABS, NAME, type Lab, type Result, type ReviewItem } from "../types";
 import { LessonActions, PageHead } from "./Frame";
 import { TheoryLabels, VideoPlayer, useLessonKeys } from "./Lesson";
+import { useViewOnly } from "../viewOnly";
 import { AddedLessons, CodesPanel, SpanEditor } from "./Teach";
 import { COLOR, CheckIcon, Icon, Swatch } from "./ui";
 
@@ -110,6 +111,7 @@ function notesCsv(res: Result, decisions: Record<string, Decision>) {
 
 export function ReviewPage({ res }: { res: Result }) {
   const { seek, t, decisions, decide, clearDecisions, setPage, togglePlay } = useStore();
+  const viewOnly = useViewOnly();
   const items = res.review;
   const firstOpen = items.findIndex((i) => !decisions[i.id]);
   const [cur, setCur] = useState(Math.max(firstOpen, 0));
@@ -428,11 +430,13 @@ export function ReviewPage({ res }: { res: Result }) {
           <div className="panel note">
             {res.cv_episode != null
               ? "This is one of the 48 coded episodes, which are already in the training data, so your answers are kept as review notes only. Download them with Review notes (.csv)."
-              : "Adding to the training data needs a lesson processed with Run."}
+              : viewOnly
+                ? "This is a view-only copy of the dashboard: your answers stay in this browser (download them with Review notes, .csv) and nothing is added to the training data."
+                : "Adding to the training data needs a lesson processed with Run."}
           </div>
         </section>
       )}
-      <AddedLessons />
+      {!viewOnly && <AddedLessons />}
     </>
   );
 }

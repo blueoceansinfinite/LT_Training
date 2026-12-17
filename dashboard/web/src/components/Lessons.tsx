@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, upload } from "../api";
 import { useStore } from "../store";
 import type { AppConfig, VideoItem, VideoStatus } from "../types";
+import { useViewOnly } from "../viewOnly";
 import { PageHead, RunProgress } from "./Frame";
 import { ErrorBox, Icon } from "./ui";
 
@@ -9,6 +10,7 @@ const VIDEO_ACCEPT = ".mp4,.m4v,.mov,.mkv,.avi";
 
 export function LessonsPage({ cfg }: { cfg: AppConfig | null }) {
   const { run, openLesson, loading, openError, current } = useStore();
+  const viewOnly = useViewOnly();
   const [videos, setVideos] = useState<VideoItem[] | null>(null);
   const [status, setStatus] = useState<Record<string, VideoStatus>>({});
   const [listErr, setListErr] = useState<string | null>(null);
@@ -52,13 +54,15 @@ export function LessonsPage({ cfg }: { cfg: AppConfig | null }) {
 
   return (
     <>
-      <PageHead crumb="Open a lesson, or run a new one" title="Lessons">
+      <PageHead crumb={viewOnly ? "Open a lesson to browse its predictions" : "Open a lesson, or run a new one"} title="Lessons">
         <RunProgress />
+        {!viewOnly && (
         <label className="btn primary">
           <Icon name="upload" size={16} />
           {upFrac != null ? `Uploading ${Math.round(upFrac * 100)}%` : "Upload a video"}
           <input type="file" accept={VIDEO_ACCEPT} hidden onChange={(e) => onUpload(e.target.files?.[0])} />
         </label>
+        )}
       </PageHead>
       {openError && <ErrorBox title="The lesson could not be opened" message={openError} />}
       {upErr && <ErrorBox title="The video upload did not finish" message={upErr} />}
@@ -125,6 +129,8 @@ export function LessonsPage({ cfg }: { cfg: AppConfig | null }) {
                             <button className="btn sm primary" disabled={loading} onClick={() => openLesson(v.path, v.episode != null)}>
                               {isOpen ? "Open again" : "Open"}
                             </button>
+                          ) : viewOnly ? (
+                            <span className="muted small">Not available</span>
                           ) : (
                             <button className="btn sm" disabled={run.active} onClick={() => setSel(v)}>
                               Set up a run
@@ -151,11 +157,13 @@ export function LessonsPage({ cfg }: { cfg: AppConfig | null }) {
           ) : (
             <section className="tile">
               <div className="tile-head">
-                <h2>Run settings</h2>
+                <h2>{viewOnly ? "View only" : "Run settings"}</h2>
               </div>
               <div className="panel note">
-                Select a video to see its settings. The first run of a new video extracts pose and gestures, which takes
-                several minutes on the GPU. After that the result is saved, so the lesson opens in seconds.
+                {viewOnly
+                  ? "This is a view-only copy of the dashboard. Open any coded episode or processed lesson to browse its predictions, transcript, timeline and review queue. Uploading and running new videos is switched off here."
+                  : <>Select a video to see its settings. The first run of a new video extracts pose and gestures, which takes
+                several minutes on the GPU. After that the result is saved, so the lesson opens in seconds.</>}
               </div>
             </section>
           )}
@@ -168,6 +176,7 @@ export function LessonsPage({ cfg }: { cfg: AppConfig | null }) {
 
 function RunSetup({ v, cfg, isProcessed }: { v: VideoItem; cfg: AppConfig | null; isProcessed: boolean }) {
   const { run, startRun, openLesson, loading, res } = useStore();
+  const viewOnly = useViewOnly();
   const [sheet, setSheet] = useState<{ path: string; name: string } | null>(null);
   const [sheetErr, setSheetErr] = useState<string | null>(null);
   const [offset, setOffset] = useState(0);
@@ -299,7 +308,11 @@ function RunSetup({ v, cfg, isProcessed }: { v: VideoItem; cfg: AppConfig | null
             Open this lesson
           </button>
         )}
-        {v.episode != null || isProcessed ? (
+        {viewOnly ? (
+          !(v.episode != null || isProcessed) && (
+            <p className="note">This video has not been processed, and running new videos is switched off in this view-only copy.</p>
+          )
+        ) : v.episode != null || isProcessed ? (
           <details className="more">
             <summary>{v.episode != null ? "Run it with the final models instead" : "Run it again with different settings"}</summary>
             {settings}
