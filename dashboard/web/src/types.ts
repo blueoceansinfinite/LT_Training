@@ -136,6 +136,7 @@ export interface VideoStatus {
 
 export interface AppConfig {
   demo: boolean;
+  view_only?: boolean;
   video_dir: string;
   video_dir_exists: boolean;
   devices: string[];

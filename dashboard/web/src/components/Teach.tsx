@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, follow, type SpansBody } from "../api";
 import { pct } from "../fmt";
 import { LABS, NAME, SHORT, type Agreement, type Lesson, type PerLab, type Result } from "../types";
+import { useViewOnly } from "../viewOnly";
 import { COLOR, CheckIcon, ErrorBox, Swatch } from "./ui";
 
 const THEORY_OPTS = LABS.map((l) => NAME[l]);
@@ -283,6 +284,7 @@ export function SpanEditor({ res }: { res: Result }) {
 }
 
 export function AddedLessons() {
+  const viewOnly = useViewOnly();
   const [lessons, setLessons] = useState<Lesson[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [log, setLog] = useState<string[]>([]);
@@ -333,9 +335,9 @@ export function AddedLessons() {
     <section className="tile" aria-label="Added lessons">
       <div className="tile-head">
         <h2>Lessons added to the training data</h2>
-        <button className="btn primary sm" disabled={state === "running"} onClick={retrain} title="Runs scripts/17_train_final.py: video model, fusion and smoothing on the 48 episodes plus the added lessons">
+        {!viewOnly && <button className="btn primary sm" disabled={state === "running"} onClick={retrain} title="Runs scripts/17_train_final.py: video model, fusion and smoothing on the 48 episodes plus the added lessons">
           {state === "running" ? "Retraining on the CPU" : "Retrain the dashboard models"}
-        </button>
+        </button>}
       </div>
       <div className="panel stack" style={{ gap: 14 }}>
         {err && <ErrorBox message={err} title="The added lessons could not be listed" />}
@@ -372,9 +374,9 @@ export function AddedLessons() {
                       </td>
                     ))}
                     <td className="r">
-                      <button className="btn ghost sm" onClick={() => remove(m)}>
+                      {!viewOnly && <button className="btn ghost sm" onClick={() => remove(m)}>
                         Remove
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}

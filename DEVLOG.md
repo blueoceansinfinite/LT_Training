@@ -378,3 +378,14 @@ Smoke (large-v3, fp16, --no_clips): lesson 46 offset -0.35 s, drift -0.20 s/10mi
 (manual check ~0-3 s; was -606 s / 0 matches). Lesson 27 offset -0.78 s, drift +1.09 s/10min, 35/46 inliers
 (was -234.8 s). Runtime: 2 lessons 84 s incl. model load; clips ~9 s per lesson.
 Projection for all 48 (ASR + offsets + clips): ~30-40 min. Full run awaits user approval.
+
+## 2026-12-17 Dashboard: --view-only mode for the public reviewer site
+`python dashboard/server.py --view-only`: anyone can open the coded episodes (cross-validated view) and already
+processed lessons, browse them, answer the review queue in their browser and export Excel / review notes. The server
+refuses (403) every non-GET request except /api/open and /api/results/<id>/teach/preview (deny by default, so new
+endpoints are refused too): no uploads, runs, overlay rendering, adding lessons, removing lessons or retraining.
+Results report can_teach=false and can_overlay only when overlay.mp4 already exists. The page hides those controls
+(`dashboard/web/src/viewOnly.ts`, `/api/config` gives `view_only`). `dashboard/web/public/_redirects` added for a
+Netlify front end that proxies /api/* to the GPU box (tunnel host still a placeholder).
+Test: test_view_only_refuses_every_change (tests/test_dashboard_server.py). Checked in a browser with
+--demo --view-only: Lessons (no upload, no run settings), lesson view, Review (no add/retrain/remove).
